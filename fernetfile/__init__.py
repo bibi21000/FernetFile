@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """
 
 .. include:: ../README.md
@@ -11,9 +10,18 @@ __email__ = 'bibi21000@gmail.com'
 
 __all__ = ["FernetCryptor", "FernetFile", "open"]
 
-from cofferfile import EncryptFile, Cryptor, _open_t
-from cofferfile import WRITE_BUFFER_SIZE, CHUNK_SIZE, READ, WRITE, APPEND, EXCLUSIVE # noqa F401
-from cofferfile.decorator import reify
+from cofferfile import (  # noqa F401
+    APPEND,
+    CHUNK_SIZE,
+    EXCLUSIVE,
+    READ,
+    WRITE,
+    WRITE_BUFFER_SIZE,
+    Cryptor,
+    EncryptFile,
+    _open_t,
+)
+from cofferfile.decorator import reify_class
 
 class FernetFile(EncryptFile):
     """
@@ -62,22 +70,19 @@ class FernetFile(EncryptFile):
 
 class FernetCryptor(Cryptor):
 
-    @classmethod
-    @reify
+    @reify_class
     def _imp_base64(cls):
         """Lazy loader for base64"""
         import importlib
         return importlib.import_module('base64')
 
-    @classmethod
-    @reify
+    @reify_class
     def _imp_cryptography_fernet(cls):
         """Lazy loader for cryptography.fernet"""
         import importlib
         return importlib.import_module('cryptography.fernet')
 
-    @classmethod
-    @reify
+    @reify_class
     def _imp_cryptography_argon2(cls):
         """Lazy loader for cryptography.hazmat.primitives.kdf.argon2"""
         import importlib
@@ -86,7 +91,7 @@ class FernetCryptor(Cryptor):
     def __init__(self, fernet_key=None, **kwargs):
         super().__init__(**kwargs)
         if fernet_key is None:
-            raise ValueError("Invalid fernet_key: {!r}".format(fernet_key))
+            raise ValueError(f"Invalid fernet_key: {fernet_key!r}")
         self.fernet = self._imp_cryptography_fernet.Fernet(fernet_key)
 
     @classmethod
@@ -106,7 +111,7 @@ class FernetCryptor(Cryptor):
             lanes=lanes,
             memory_cost=memory_cost
         )
-        return salt, self._imp_base64.b64encode(kdf.derive(password))
+        return salt, self._imp_base64.urlsafe_b64encode(kdf.derive(password))
 
     def _decrypt(self, chunk):
         return self.fernet.decrypt(chunk)

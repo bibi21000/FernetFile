@@ -15,10 +15,10 @@ import pytest
 def test_cryptor(random_path, random_name):
     key = Fernet.generate_key()
     cryptor = Cryptor(fernet_key=key)
-    derive = cryptor.derive('test')
+    salt, derive = cryptor.derive('test')
 
 def test_cryptor_class(random_path, random_name):
-    derive = Cryptor.derive('test')
+    salt, derive = Cryptor.derive('test')
     with pytest.raises(TypeError):
         derive = Cryptor.derive(None)
 
