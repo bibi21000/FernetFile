@@ -32,14 +32,7 @@ class TarZstdFernetFile(_TarZstdFernetFile):
     (TarZstdFernetFile, 1089, 5),
 ])
 def test_benchmark_tar(random_path, fcls, size, nb):
-    if os.path.isfile('docpython.pdf.zip') is False:
-        urllib.request.urlretrieve("https://docs.python.org/3/archives/python-3.13-docs-pdf-a4.zip", "docpython.pdf.zip")
-        with zipfile.ZipFile('docpython.pdf.zip', 'r') as zip_ref:
-            zip_ref.extractall('.')
-    if os.path.isfile('docpython.html.zip') is False:
-        urllib.request.urlretrieve("https://docs.python.org/3/archives/python-3.13-docs-html.zip", "docpython.html.zip")
-        with zipfile.ZipFile('docpython.html.zip', 'r') as zip_ref:
-            zip_ref.extractall('.')
+
     params = {
         'fernet_key': Fernet.generate_key(),
     }
