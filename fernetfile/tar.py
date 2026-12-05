@@ -43,7 +43,7 @@ class TarFile(tarfile.TarFile):
                 self.fernet_file.close()
 
     def __repr__(self):
-        """ """
+
         s = repr(self.fernet_file)
         return '<TarZstdFernet ' + s[1:-1] + ' ' + hex(id(self)) + '>'
 
