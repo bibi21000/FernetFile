@@ -21,7 +21,7 @@ from cofferfile import (  # noqa F401
     EncryptFile,
     _open_t,
 )
-from cofferfile.decorator import reify_class
+from cofferfile.decorator import reify
 
 class FernetFile(EncryptFile):
     """
@@ -70,19 +70,19 @@ class FernetFile(EncryptFile):
 
 class FernetCryptor(Cryptor):
 
-    @reify_class
+    @reify
     def _imp_base64(cls):
         """Lazy loader for base64"""
         import importlib
         return importlib.import_module('base64')
 
-    @reify_class
+    @reify
     def _imp_cryptography_fernet(cls):
         """Lazy loader for cryptography.fernet"""
         import importlib
         return importlib.import_module('cryptography.fernet')
 
-    @reify_class
+    @reify
     def _imp_cryptography_argon2(cls):
         """Lazy loader for cryptography.hazmat.primitives.kdf.argon2"""
         import importlib
