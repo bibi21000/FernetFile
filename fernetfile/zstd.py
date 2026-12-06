@@ -55,8 +55,11 @@ class FernetFile(pyzstd.ZstdFile):
         Look at `pyzstd documentation <https://pyzstd.readthedocs.io/en/stable/#advanced-parameters>`_
         """
         kwargs.pop('cryptor', None)
+        format_version = kwargs.pop('format_version', None)
+        allow_legacy = kwargs.pop('allow_legacy', True)
         self.fernet_file = _FernetFile(name, mode, fileobj=fileobj,
-            fernet_key=fernet_key, chunk_size=chunk_size)
+            fernet_key=fernet_key, chunk_size=chunk_size,
+            format_version=format_version, allow_legacy=allow_legacy)
         try:
             super().__init__(self.fernet_file, zstd_dict=zstd_dict,
                 level_or_option=clean_level_or_option(level_or_option, mode), mode=mode, **kwargs)

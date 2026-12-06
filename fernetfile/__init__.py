@@ -22,6 +22,7 @@ from cofferfile import (  # noqa F401
     _open_t,
 )
 from cofferfile.decorator import reify
+from cofferfile.kdf import KdfProfiles
 
 class FernetFile(EncryptFile):
     """
@@ -31,7 +32,7 @@ class FernetFile(EncryptFile):
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             chunk_size=CHUNK_SIZE, write_buffer_size=WRITE_BUFFER_SIZE,
-            fernet_key=None,
+            fernet_key=None, format_version=None, allow_legacy=True,
         ):
         """Constructor for the FernetFile class.
 
@@ -62,7 +63,8 @@ class FernetFile(EncryptFile):
         """
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             chunk_size=chunk_size, write_buffer_size=write_buffer_size,
-            cryptor='fernet', fernet_key=fernet_key)
+            cryptor='fernet', fernet_key=fernet_key,
+            format_version=format_version, allow_legacy=allow_legacy)
 
     def __repr__(self):
         s = repr(self.myfileobj)
@@ -94,24 +96,43 @@ class FernetCryptor(Cryptor):
             raise ValueError(f"Invalid fernet_key: {fernet_key!r}")
         self.fernet = self._imp_cryptography_fernet.Fernet(fernet_key)
 
+    KDF_PROFILES = KdfProfiles({
+        # Frozen profiles: never edit one, add a new one (see docs/UPGRADING.md).
+        # 1: first releases (1 pass, 64 MiB).
+        1: dict(key_len=32, iterations=1, lanes=4, memory_cost=64 * 1024, salt_len=16),
+        # 2: RFC 9106 "second recommended option" with 4 times the memory
+        # (3 passes, 256 MiB).
+        2: dict(key_len=32, iterations=3, lanes=4, memory_cost=256 * 1024, salt_len=16),
+    }, default=2)
+
     @classmethod
-    def derive(self, password, salt=None, key_len=32, iterations=1,
-            lanes=4, memory_cost=64 * 1024):
+    def derive(cls, password, salt=None, key_len=None, iterations=None,
+            lanes=None, memory_cost=None, *, profile=None):
         """Derive a key from password (experimental)
         See https://cryptography.io/en/latest/hazmat/primitives/key-derivation-functions/#argon2id
+
+        The parameters come from the KDF profile (see ``KDF_PROFILES``). The
+        default profile is the strongest one; ``profile=1`` derives again the
+        key of the previous releases. Explicit ``key_len``, ``iterations``,
+        ``lanes`` and ``memory_cost`` (KiB) override the profile.
+
+        The profile and the salt are not stored in the encrypted file: keep
+        them with it. Returns ``(salt, urlsafe base64 key)``.
         """
+        params = cls.kdf_params(profile, key_len=key_len, iterations=iterations,
+            lanes=lanes, memory_cost=memory_cost)
         if salt is None:
-            salt = self._imp_secrets.token_bytes(16)
+            salt = cls._imp_secrets.token_bytes(params['salt_len'])
         if isinstance(password, str):
             password = password.encode()
-        kdf = self._imp_cryptography_argon2.Argon2id(
+        kdf = cls._imp_cryptography_argon2.Argon2id(
             salt=salt,
-            length=key_len,
-            iterations=iterations,
-            lanes=lanes,
-            memory_cost=memory_cost
+            length=params['key_len'],
+            iterations=params['iterations'],
+            lanes=params['lanes'],
+            memory_cost=params['memory_cost']
         )
-        return salt, self._imp_base64.urlsafe_b64encode(kdf.derive(password))
+        return salt, cls._imp_base64.urlsafe_b64encode(kdf.derive(password))
 
     def _decrypt(self, chunk):
         return self.fernet.decrypt(chunk)
@@ -122,7 +143,7 @@ class FernetCryptor(Cryptor):
 
 def open(filename, mode="rb", fernet_key=None,
          encoding=None, errors=None, newline=None,
-         chunk_size=CHUNK_SIZE):
+         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True):
     """Open a Fernet file in binary or text mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
@@ -142,8 +163,12 @@ def open(filename, mode="rb", fernet_key=None,
 
     Encryption is done by chunks to reduce memory footprint. The default
     chunk_size is 64KB.
+
+    Files are written with the chunk format ``format_version`` (default: the
+    current one). Older files are read unless ``allow_legacy=False``.
     """
     return _open_t(filename, mode=mode,
          encoding=encoding, errors=errors, newline=newline,
          chunk_size=chunk_size,
-         cryptor='fernet', fernet_key=fernet_key)
+         cryptor='fernet', fernet_key=fernet_key,
+         format_version=format_version, allow_legacy=allow_legacy)
