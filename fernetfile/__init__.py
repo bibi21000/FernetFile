@@ -99,10 +99,10 @@ class FernetCryptor(Cryptor):
     KDF_PROFILES = KdfProfiles({
         # Frozen profiles: never edit one, add a new one (see docs/UPGRADING.md).
         # 1: first releases (1 pass, 64 MiB).
-        1: dict(key_len=32, iterations=1, lanes=4, memory_cost=64 * 1024, salt_len=16),
+        1: {'key_len': 32, 'iterations': 1, 'lanes': 4, 'memory_cost': 64 * 1024, 'salt_len': 16},
         # 2: RFC 9106 "second recommended option" with 4 times the memory
         # (3 passes, 256 MiB).
-        2: dict(key_len=32, iterations=3, lanes=4, memory_cost=256 * 1024, salt_len=16),
+        2: {'key_len': 32, 'iterations': 3, 'lanes': 4, 'memory_cost': 256 * 1024, 'salt_len': 16},
     }, default=2)
 
     @classmethod
