@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### Removed
 
 
+## [1.0.0] - 2026/12/06
+
+### Added
+
+- Add support for python 3.13 and 3.14
+
+
 ## [0.1.6] - 2025/03/02
 
 ### Changed
