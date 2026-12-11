@@ -8,7 +8,7 @@
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
-__all__ = ["FernetCryptor", "FernetFile", "open"]
+__all__ = ["AuthenticationError", "FernetCryptor", "FernetFile", "open"]
 
 from cofferfile import (  # noqa F401
     APPEND,
@@ -17,6 +17,7 @@ from cofferfile import (  # noqa F401
     READ,
     WRITE,
     WRITE_BUFFER_SIZE,
+    AuthenticationError,
     Cryptor,
     EncryptFile,
     _open_t,
@@ -33,6 +34,7 @@ class FernetFile(EncryptFile):
     def __init__(self, filename=None, mode=None, fileobj=None,
             chunk_size=CHUNK_SIZE, write_buffer_size=WRITE_BUFFER_SIZE,
             fernet_key=None, format_version=None, allow_legacy=True,
+            atomic=False, verify_append=True, permissions=None, nofollow=False,
         ):
         """Constructor for the FernetFile class.
 
@@ -60,17 +62,49 @@ class FernetFile(EncryptFile):
 
         Encryption is done by chunks to reduce memory footprint. The default
         chunk_size is 64KB.
+
+        ``atomic``, ``verify_append``, ``permissions`` and ``nofollow`` are
+        handled by :class:`cofferfile.EncryptFile` (see its documentation):
+        write to a temporary file renamed on close, check the existing file
+        before appending, mode of the created file, and refusal of symbolic
+        links.
+
+        A chunk which fails authentication (wrong key, modified data or
+        header) raises :class:`AuthenticationError`.
         """
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             chunk_size=chunk_size, write_buffer_size=write_buffer_size,
             cryptor='fernet', fernet_key=fernet_key,
-            format_version=format_version, allow_legacy=allow_legacy)
+            format_version=format_version, allow_legacy=allow_legacy,
+            atomic=atomic, verify_append=verify_append,
+            permissions=permissions, nofollow=nofollow)
 
     def __repr__(self):
         s = repr(self.myfileobj)
         return '<FernetFile ' + s[1:-1] + ' ' + hex(id(self)) + '>'
 
 class FernetCryptor(Cryptor):
+    """Fernet, chunk by chunk.
+
+    Fernet has no associated data, so the header of a chunk can not be bound
+    the way an AEAD does. Suite 1 puts a copy of the header (format version,
+    cipher suite: ``Cryptor.header_aad``) at the start of the encrypted data,
+    where the HMAC of Fernet authenticates it, and the reader checks that it
+    equals the header it found next to the chunk. A modified header fails the
+    authentication (``AuthenticationError``). Cost: 32 bytes per chunk.
+
+    Suite 0: the header is not authenticated (files written by the previous
+    releases, still readable).
+    """
+
+    SUITE_VERSION = 1
+    AAD_SUITE = 1
+
+    @reify
+    def _imp_hmac(cls):
+        """Lazy loader for hmac"""
+        import importlib
+        return importlib.import_module('hmac')
 
     @reify
     def _imp_base64(cls):
@@ -145,10 +179,24 @@ class FernetCryptor(Cryptor):
     def _encrypt(self, chunk):
         return self.fernet.encrypt(chunk)
 
+    # Suite 0: no header in the data
+    _decrypt_suite_0 = _decrypt
+
+    def _encrypt_aad(self, chunk, aad):
+        return self.fernet.encrypt(aad + chunk)
+
+    def _decrypt_aad(self, chunk, aad):
+        plain = self.fernet.decrypt(chunk)
+        if not self._imp_hmac.compare_digest(plain[:len(aad)], aad):
+            # Authentic data, but written under another header
+            raise self._imp_cryptography_fernet.InvalidToken()
+        return plain[len(aad):]
+
 
 def open(filename, mode="rb", fernet_key=None,
          encoding=None, errors=None, newline=None,
-         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True):
+         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True,
+         atomic=False, verify_append=True, permissions=None, nofollow=False):
     """Open a Fernet file in binary or text mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
@@ -171,9 +219,14 @@ def open(filename, mode="rb", fernet_key=None,
 
     Files are written with the chunk format ``format_version`` (default: the
     current one). Older files are read unless ``allow_legacy=False``.
+
+    ``atomic``, ``verify_append``, ``permissions`` and ``nofollow`` are
+    described in :class:`cofferfile.EncryptFile`.
     """
     return _open_t(filename, mode=mode,
          encoding=encoding, errors=errors, newline=newline,
          chunk_size=chunk_size,
          cryptor='fernet', fernet_key=fernet_key,
-         format_version=format_version, allow_legacy=allow_legacy)
+         format_version=format_version, allow_legacy=allow_legacy,
+         atomic=atomic, verify_append=verify_append,
+         permissions=permissions, nofollow=nofollow)

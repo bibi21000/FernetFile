@@ -222,3 +222,46 @@ def test_derive_normalization_is_opt_in():
     assert (derive(nfc, salt=salt, normalize="NFC", **LIGHT)[1]
         == derive(nfd, salt=salt, normalize="NFC", **LIGHT)[1])
     assert derive("pw", salt=salt, **LIGHT)[1] == derive(b"pw", salt=salt, **LIGHT)[1]
+
+
+def test_header_is_authenticated():
+    """Relabelling the chunks as legacy (format 0) fails the authentication
+    instead of silently skipping the checks of the sequence."""
+    import struct
+    key = Fernet.generate_key()
+    buf = io.BytesIO()
+    buf.close = lambda: None
+    with fernetfile.open(buf, "wb", fernet_key=key, chunk_size=100) as f:
+        f.write(b"a" * 450)
+    blob, pos, out = buf.getvalue(), 0, []
+    while pos < len(blob):
+        head = list(struct.unpack_from("<8I", blob, pos))
+        end = pos + cofferfile.META_SIZE + head[0]
+        head[1] = 0
+        out.append(struct.pack("<8I", *head) + blob[pos + cofferfile.META_SIZE:end])
+        pos = end
+    with pytest.raises(AuthenticationError):
+        with fernetfile.open(io.BytesIO(b"".join(out)), "rb", fernet_key=key) as f:
+            f.read()
+
+
+def test_suite_0_files_are_still_readable():
+    """Files written before the header was authenticated (suite 0)."""
+    from fernetfile import FernetCryptor
+    key = Fernet.generate_key()
+    old = FernetCryptor(fernet_key=key, chunk_size=100)
+    old.SUITE_VERSION = 0  # instance only: behaves as the previous release
+    old.AAD_SUITE = None
+    blob = old.crypt(b"b" * 250) + old.finish(new_file=True)
+    with fernetfile.open(io.BytesIO(blob), "rb", fernet_key=key) as f:
+        assert f.read() == b"b" * 250
+
+
+def test_atomic_and_permissions(tmp_path):
+    key = Fernet.generate_key()
+    path = tmp_path / "x.frnt"
+    with fernetfile.open(str(path), "wb", fernet_key=key, atomic=True, permissions=0o600) as f:
+        f.write(b"data")
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    with fernetfile.open(str(path), "rb", fernet_key=key) as f:
+        assert f.read() == b"data"
