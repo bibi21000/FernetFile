@@ -6,7 +6,7 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import pyzstd
-from cofferfile import _open_cls
+from cofferfile import AbortOnErrorMixin, _open_cls
 from cofferfile.zstd import clean_level_or_option
 from pyzstd import CParameter, DParameter  # noqa F401
 
@@ -14,7 +14,9 @@ from . import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE  # noqa F401
 from . import FernetFile as _FernetFile
 
 
-class FernetFile(pyzstd.ZstdFile):
+class FernetFile(AbortOnErrorMixin, pyzstd.ZstdFile):
+
+    _encrypted_attr = 'fernet_file'
 
     def __init__(self, name, mode='r', fileobj=None,
             chunk_size=CHUNK_SIZE, level_or_option=None, zstd_dict=None,

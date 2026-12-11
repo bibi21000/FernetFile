@@ -107,7 +107,7 @@ class FernetCryptor(Cryptor):
 
     @classmethod
     def derive(cls, password, salt=None, key_len=None, iterations=None,
-            lanes=None, memory_cost=None, *, profile=None):
+            lanes=None, memory_cost=None, *, profile=None, normalize=None):
         """Derive a key from password (experimental)
         See https://cryptography.io/en/latest/hazmat/primitives/key-derivation-functions/#argon2id
 
@@ -116,15 +116,17 @@ class FernetCryptor(Cryptor):
         key of the previous releases. Explicit ``key_len``, ``iterations``,
         ``lanes`` and ``memory_cost`` (KiB) override the profile.
 
+        An empty password is refused. ``normalize`` (``'NFC'``...) applies a
+        Unicode normalization to a ``str`` password, see ``Cryptor.derive``.
+
         The profile and the salt are not stored in the encrypted file: keep
         them with it. Returns ``(salt, urlsafe base64 key)``.
         """
         params = cls.kdf_params(profile, key_len=key_len, iterations=iterations,
-            lanes=lanes, memory_cost=memory_cost)
+            lanes=lanes, memory_cost=memory_cost, normalize=normalize)
         if salt is None:
             salt = cls._imp_secrets.token_bytes(params['salt_len'])
-        if isinstance(password, str):
-            password = password.encode()
+        password = cls._password_bytes(password, params.get('normalize'))
         kdf = cls._imp_cryptography_argon2.Argon2id(
             salt=salt,
             length=params['key_len'],
@@ -133,6 +135,9 @@ class FernetCryptor(Cryptor):
             memory_cost=params['memory_cost']
         )
         return salt, cls._imp_base64.urlsafe_b64encode(kdf.derive(password))
+
+    def auth_errors(self):
+        return (self._imp_cryptography_fernet.InvalidToken,)
 
     def _decrypt(self, chunk):
         return self.fernet.decrypt(chunk)
