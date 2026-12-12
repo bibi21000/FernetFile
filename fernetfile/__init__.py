@@ -152,14 +152,16 @@ class FernetCryptor(Cryptor):
 
         An empty password is refused. ``normalize`` (``'NFC'``...) applies a
         Unicode normalization to a ``str`` password, see ``Cryptor.derive``.
+        A caller-supplied ``salt`` must be bytes-like and at least
+        ``salt_len`` bytes long (an empty or too-short salt would silently
+        weaken the derivation); ``None`` generates ``salt_len`` random bytes.
 
         The profile and the salt are not stored in the encrypted file: keep
         them with it. Returns ``(salt, urlsafe base64 key)``.
         """
         params = cls.kdf_params(profile, key_len=key_len, iterations=iterations,
             lanes=lanes, memory_cost=memory_cost, normalize=normalize)
-        if salt is None:
-            salt = cls._imp_secrets.token_bytes(params['salt_len'])
+        salt = cls._derive_salt(salt, params)
         password = cls._password_bytes(password, params.get('normalize'))
         kdf = cls._imp_cryptography_argon2.Argon2id(
             salt=salt,

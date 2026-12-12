@@ -120,16 +120,18 @@ def test_derive_rejects_an_empty_password():
         FernetCryptor.derive("", salt=b"0" * 16)
 
 
-def test_derive_accepts_salts_below_the_profile_length_characterization():
-    """Audit finding F-1 (argon2 variant): the backend refuses an empty salt
-    (ValueError, salt must be at least 8 bytes) but accepts an 8 bytes salt,
-    below the salt_len (16) the library itself always generates."""
-    with pytest.raises(ValueError, match="salt"):
+def test_derive_refuses_salts_below_the_profile_length():
+    """Audit finding F-1 (argon2 variant), fixed: a caller-supplied salt must
+    be bytes-like and at least salt_len (16) bytes long (the backend floor is
+    only 8 bytes)."""
+    with pytest.raises(ValueError, match="salt must be at least 16 bytes, not 0"):
         FernetCryptor.derive("pw", salt=b"")
-    tiny = FernetCryptor.derive("pw", salt=b"x" * 8)
-    full = FernetCryptor.derive("pw", salt=b"0" * 16)
-    assert len(tiny[0]) == 8
-    assert tiny[1] != full[1]
+    with pytest.raises(ValueError, match="salt must be at least 16 bytes, not 8"):
+        FernetCryptor.derive("pw", salt=b"x" * 8)
+    with pytest.raises(TypeError, match="salt must be bytes, not str"):
+        FernetCryptor.derive("pw", salt="0" * 16)
+    derived = FernetCryptor.derive("pw", salt=b"0" * 16)
+    assert derived[0] == b"0" * 16
 
 
 # ---------------------------------------------------------------- metadata
