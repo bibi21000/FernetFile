@@ -80,8 +80,8 @@ wrong key); KDF boundary probing; full test suite run; `ruff`, `bandit`
 
 | ID | Severity | Where | Finding |
 |---|---|---|---|
-| F-7 | **Low** | Fernet format (all chunks) | **Per-chunk write timestamps leak in clear.** A Fernet token is `version ‖ timestamp ‖ IV ‖ ciphertext ‖ HMAC`: the 8-byte timestamp is authenticated but **not encrypted**, and chunk payloads are raw tokens. Anyone holding the file can read when each chunk was written (verified: decoded timestamp = current time). This leaks activity patterns (when the file grew, when it was appended). *Recommendation:* document it as an inherent property of the Fernet suite in `SECURITY.md`. Characterized by `tests/test_audit_edges.py::test_chunk_timestamps_are_readable_without_the_key_characterization`. |
-| F-1 | **Low** (variant) | `FernetCryptor.derive` | Caller-supplied **salt below the profile length accepted**: the backend refuses an empty salt (Argon2id requires ≥ 8 bytes) but an 8-byte salt is accepted although the library always generates 16 (`salt_len`). Characterized by the boundary tests. |
+| F-7 | **Low — Documented** | Fernet format (all chunks) | **Per-chunk write timestamps leak in clear.** A Fernet token is `version ‖ timestamp ‖ IV ‖ ciphertext ‖ HMAC`: the 8-byte timestamp is authenticated but **not encrypted**, and chunk payloads are raw tokens. Anyone holding the file can read when each chunk was written (verified: decoded timestamp = current time). This leaks activity patterns (when the file grew, when it was appended). **Documented:** inherent to the Fernet format, cannot be fixed without abandoning Fernet tokens; a note was added to `SECURITY.md`. Characterized by `tests/test_audit_edges.py::test_chunk_timestamps_are_readable_without_the_key_characterization`. |
+| F-1 | **Low** (variant) — Fixed | `FernetCryptor.derive` | Caller-supplied **salt below the profile length accepted**: the backend refuses an empty salt (Argon2id requires ≥ 8 bytes) but an 8-byte salt is accepted although the library always generates 16 (`salt_len`). **Fixed in the engine:** `derive()` now uses `Cryptor._derive_salt` — a salt must be bytes-like and at least `salt_len` (16) bytes, otherwise `ValueError`/`TypeError`. Verified by `tests/test_audit_edges.py::test_derive_refuses_salts_below_the_profile_length`. |
 | F-2 | **Info** | `FernetCryptor.derive` | Cost overrides are bounded by the backend floors (verified: `iterations=0`, `memory_cost < 8×lanes` raise `ValueError`), so this wrapper is *not* exposed to the engine's unbounded-override issue — but nothing prevents a caller from choosing a deliberately weak cost; document the expectation. |
 | F-3 | **Medium** (residual, confirmed) | engine | **Legacy downgrade via the unauthenticated chunk header** while `allow_legacy=True` (default). Applies to FernetFile files exactly as to the engine. |
 | F-4 | **Info** | engine | Reserved header words ignored and unauthenticated. |
@@ -99,26 +99,30 @@ wrong key); KDF boundary probing; full test suite run; `ruff`, `bandit`
 
 ### 6. Test suite
 
-Full suite: **103 passed** (84 before this audit + 19 added). The new
-`tests/test_audit_edges.py` covers key validation boundaries, error hygiene,
-no-truncation-on-bad-key, tamper/wrong-key detection (payload and header),
-`AuthenticationError` ↔ `InvalidToken` compatibility, Argon2id cost floors,
-unknown profile, empty password, the F-1 salt characterization and the F-7
+Full suite: **103 passed** (84 before this audit + 19 added, then the
+remediation pass hardened the F-1 characterization into a negative test).
+The new `tests/test_audit_edges.py` covers key validation boundaries, error
+hygiene, no-truncation-on-bad-key, tamper/wrong-key detection (payload and
+header), `AuthenticationError` ↔ `InvalidToken` compatibility, Argon2id cost
+floors, unknown profile, empty password, the hardened F-1
+(`test_derive_refuses_salts_below_the_profile_length`) and the F-7
 timestamp disclosure proof.
 
 ### 7. Prioritized recommendations
 
-1. **F-7** — document the timestamp metadata leak (no code fix possible
-   without leaving the Fernet format).
-2. **F-5** — default new files to 0600 (engine change, benefits all).
-3. **F-1/F-6/F-8** — salt validation and error/parameter cleanups.
-4. **F-3** — plan the `allow_legacy=False` default after a rewrite pass.
+After the remediation pass, the remaining items in priority order:
+
+1. **F-3** — plan the `allow_legacy=False` default after a rewrite pass
+   (engine).
+2. **F-2** — the deliberately-weak-cost caveat is documented; the backend
+   floors (`iterations=0`, `memory_cost < 8×lanes` refused) still hold.
 
 ### 8. Report history
 
 | Version | Date | Auditor | Changes |
 |---|---|---|---|
 | 1.0 | 2026-12-12 | Vibe Code (`zai-glm-5-3-flash-vibe-free`, Mistral AI) | Initial full audit; 9 findings; 19 boundary tests added (`tests/test_audit_edges.py`) |
+| 1.0 (updated in place) | 2026-12-12 | Vibe Code (`zai-glm-5-3-flash-vibe-free`, Mistral AI) | Remediation pass: F-1 **fixed** via the engine (`_derive_salt`), F-7 **documented** in `SECURITY.md`; wrapper tests aligned with the engine's F-6 error contract; suite at 103 passed |
 
 ---
 *End of report v1.0.*

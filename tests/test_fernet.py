@@ -96,7 +96,7 @@ def test_bad(random_path, random_name):
         with FernetFile(dataf, mode='zzz', fernet_key=key) as ff:
             ff.write(data)
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(ValueError):
         with FernetFile(None, mode='wb', fernet_key=key) as ff:
             ff.write(data)
 

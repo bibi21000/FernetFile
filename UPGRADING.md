@@ -28,13 +28,18 @@ Three independent things are versioned:
 * **2026-12 audit** — no code change; the audit documented that Fernet tokens
   carry a clear-text timestamp (readable without the key — inherent to the
   Fernet format, see finding F-7 in [AUDITS.md](AUDITS.md)).
+* **2026-12 hardening (implemented)** — `derive()` now validates a
+  caller-supplied `salt` (bytes-like, at least `salt_len` = 16 bytes, else
+  `ValueError`/`TypeError`; `None` still generates a random salt): an 8-byte
+  salt used to be accepted although the library itself always generates 16.
+  The backend floors the Argon2id costs; the frozen profiles are untouched.
 
 ## Keys derived from a password
 
 The salt and the profile are not stored in the encrypted file: keep them with
 your data. Explicit `iterations`, `lanes` and `memory_cost` (KiB) override the
-profile. The backend (cryptography) refuses a salt shorter than 8 bytes; the
-profiles use 16.
+profile; a caller-supplied salt must be at least 16 bytes (`salt_len`) — the
+backend (cryptography) itself only requires 8.
 
 | profile | parameters | notes |
 |---------|-----------|-------|
@@ -61,10 +66,11 @@ In short: `info.has_legacy` tells you a file must be rewritten; once every
 file is rewritten, refuse the legacy format with
 `fernetfile.open(path, "rb", fernet_key=key, allow_legacy=False)`.
 
-The hardening planned at the engine level (files defaulting to mode 0600,
-`allow_legacy=False` becoming the default, `derive()` validating its inputs)
-applies to this wrapper too: see the *Planned hardening* section of the
-engine's [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
+The engine-level hardening is implemented (files default to mode 0600,
+`derive()` validates its salts and floors the scrypt costs) and applies to
+this wrapper too. Still planned: `allow_legacy=False` becoming the default
+for reads — see the *Planned hardening* section of the engine's
+[UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 
 ## For maintainers
 
