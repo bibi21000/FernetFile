@@ -15,16 +15,22 @@ Three independent things are versioned:
 | cipher suite (algorithm, nonce layout, header authentication) | header word 2 of every chunk | `FernetCryptor.SUITE_VERSION` (1) | all versions |
 | key derivation profile | **nowhere** - your application keeps it | strongest profile (2) | all profiles, `derive(profile=n)` |
 
-## What changed in recent releases
+## What changed
+
+### In 2.0 (coming from 1.0.x)
+
+2.0 is a major release: the files it writes use cipher suite 1 and **can not be
+read by 1.0.x** (`UnsupportedVersionError`), while 2.0 reads every file written
+by 1.0.x. Keys derived from a password are unchanged (same default profile, same
+frozen profiles). Upgrade the programs which read the files first, together with
+`cofferfile` (this package requires `cofferfile>=2.0.0,<3`).
 
 * **Suite 1 (header authentication)** — Fernet has no associated data, so a
   copy of the 32-byte chunk header is put at the start of the encrypted data,
   where the HMAC of Fernet authenticates it (cost: 32 bytes per chunk). A
   modified header fails the authentication and raises `AuthenticationError`.
-  Files of the previous releases (suite 0) are still readable; rewrite them to
+  Files written by 1.0.x (suite 0) are still readable; rewrite them to
   get the protection.
-* **KDF** — the default profile is 2 (Argon2id, 3 iterations, 256 MiB); the
-  same password and salt give a different key than with the previous default.
 * **2026-12 audit** — no code change; the audit documented that Fernet tokens
   carry a clear-text timestamp (readable without the key — inherent to the
   Fernet format, see finding F-7 in [AUDITS.md](AUDITS.md)).
@@ -32,7 +38,18 @@ Three independent things are versioned:
   caller-supplied `salt` (bytes-like, at least `salt_len` = 16 bytes, else
   `ValueError`/`TypeError`; `None` still generates a random salt): an 8-byte
   salt used to be accepted although the library itself always generates 16.
-  The backend floors the Argon2id costs; the frozen profiles are untouched.
+  Explicit `iterations` and `memory_cost` are refused below the weakest frozen profile (1 pass,
+  64 MiB; finding v2-C-3) unless `allow_weak=True` (same key); the frozen profiles are untouched.
+* **Downgrade guard (finding v2-C-1)** — a suite 1 chunk whose format and suite words were both rewritten to 0 used to be accepted as a legacy chunk, without any check of the sequence. It is now refused (`AuthenticationError`). Nothing which is written changes. Needs the 2.0 `cofferfile` (`Cryptor._refuse_header_copy`).
+* **`max_chunk_size`** (finding v2-C-2) — new option of `open()`, of the class and of the `zstd` and
+  `tar` layers: the biggest encrypted chunk a reader accepts (default 64 MiB). Lower it for files you do
+  not trust. The `atomic=True` temporary name (v2-C-5), the entry point check (F-13) and the
+  `UnpatchedTarfileWarning` (v2-C-12) come from the engine: see its UPGRADING.md and [SECURITY.md](SECURITY.md).
+
+### In 1.0 (coming from an older release)
+
+* **KDF** — since 1.0, the default profile is 2 (Argon2id, 3 iterations, 256 MiB); the
+  same password and salt give a different key than with the previous default.
 
 ## Keys derived from a password
 
@@ -62,14 +79,16 @@ save(salt=salt, profile=fernetfile.FernetCryptor.KDF_PROFILES.default)
 Read the full recipes (finding the old files with
 `cofferfile.read_format_info`, streaming rewrite, deployment order) in the
 engine's [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
-In short: `info.has_legacy` tells you a file must be rewritten; once every
+In short: a file must be rewritten when `info.has_legacy` is true (format 0
+chunks) or `0 in info.suite_versions` (written by 1.0.x: its headers are not
+authenticated; `info.is_current` only looks at the chunk format). Once every
 file is rewritten, refuse the legacy format with
 `fernetfile.open(path, "rb", fernet_key=key, allow_legacy=False)`.
 
 The engine-level hardening is implemented (files default to mode 0600,
-`derive()` validates its salts and floors the scrypt costs) and applies to
+`derive()` validates its salts and floors the KDF costs) and applies to
 this wrapper too. Still planned: `allow_legacy=False` becoming the default
-for reads — see the *Planned hardening* section of the engine's
+for reads — see the *Hardening from the security audits* section of the engine's
 [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 
 ## For maintainers

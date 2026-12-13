@@ -1,6 +1,6 @@
 [project]
 name = "fernetfile"
-version = "1.0.1"
+version = "2.0.0"
 requires-python = ">= 3.9"
 readme = "README.md"
 description = "A python xxxFile like ( ie GzipFile, BZ2File, ...) for manipulating Fernet encrypted files."
@@ -13,7 +13,7 @@ maintainers = [
 packages = ["fernetfile"]
 dependencies = [
   "cryptography>=43.0.0",
-  "cofferfile",
+  "cofferfile>=2.0.0,<3",
 ]
 classifiers = [
   # How mature is this project? Common values are
@@ -55,7 +55,7 @@ doc = ["pdoc"]
 [project.urls]
 HomePage = "https://github.com/bibi21000/FernetFile"
 Issues = "https://github.com/bibi21000/FernetFile/issues"
-Changelog = "https://github.com/bibi21000/FernetFile/blob/master/CHANGELOG.md"
+Changelog = "https://github.com/bibi21000/FernetFile/blob/main/CHANGELOG.md"
 Documentation = "https://bibi21000.github.io/FernetFile/"
 
 [build-system]

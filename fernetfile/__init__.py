@@ -14,6 +14,7 @@ from cofferfile import (  # noqa F401
     APPEND,
     CHUNK_SIZE,
     EXCLUSIVE,
+    MAX_CHUNK_SIZE,
     READ,
     WRITE,
     WRITE_BUFFER_SIZE,
@@ -35,6 +36,7 @@ class FernetFile(EncryptFile):
             chunk_size=CHUNK_SIZE, write_buffer_size=WRITE_BUFFER_SIZE,
             fernet_key=None, format_version=None, allow_legacy=True,
             atomic=False, verify_append=True, permissions=None, nofollow=False,
+            max_chunk_size=MAX_CHUNK_SIZE,
         ):
         """Constructor for the FernetFile class.
 
@@ -69,6 +71,12 @@ class FernetFile(EncryptFile):
         before appending, mode of the created file, and refusal of symbolic
         links.
 
+        ``max_chunk_size`` (reading) is the biggest encrypted chunk accepted, 64 MiB by
+        default. A reader allocates a chunk *before* it can authenticate it: lower it
+        (for example ``max_chunk_size=1024 * 1024``) when you open files you do not
+        trust and know the ``chunk_size`` they were written with. A file written with a
+        bigger ``chunk_size`` is then refused.
+
         A chunk which fails authentication (wrong key, modified data or
         header) raises :class:`AuthenticationError`.
         """
@@ -77,7 +85,8 @@ class FernetFile(EncryptFile):
             cryptor='fernet', fernet_key=fernet_key,
             format_version=format_version, allow_legacy=allow_legacy,
             atomic=atomic, verify_append=verify_append,
-            permissions=permissions, nofollow=nofollow)
+            permissions=permissions, nofollow=nofollow,
+            max_chunk_size=max_chunk_size)
 
     def __repr__(self):
         s = repr(self.myfileobj)
@@ -130,8 +139,10 @@ class FernetCryptor(Cryptor):
             raise ValueError(f"Invalid fernet_key: {fernet_key!r}")
         self.fernet = self._imp_cryptography_fernet.Fernet(fernet_key)
 
+    KDF_FLOOR_KEYS = ('iterations', 'memory_cost')
+
     KDF_PROFILES = KdfProfiles({
-        # Frozen profiles: never edit one, add a new one (see docs/UPGRADING.md).
+        # Frozen profiles: never edit one, add a new one (see UPGRADING.md).
         # 1: first releases (1 pass, 64 MiB).
         1: {'key_len': 32, 'iterations': 1, 'lanes': 4, 'memory_cost': 64 * 1024, 'salt_len': 16},
         # 2: RFC 9106 "second recommended option" with 4 times the memory
@@ -141,14 +152,16 @@ class FernetCryptor(Cryptor):
 
     @classmethod
     def derive(cls, password, salt=None, key_len=None, iterations=None,
-            lanes=None, memory_cost=None, *, profile=None, normalize=None):
+            lanes=None, memory_cost=None, *, profile=None, normalize=None, allow_weak=False):
         """Derive a key from password (experimental)
         See https://cryptography.io/en/latest/hazmat/primitives/key-derivation-functions/#argon2id
 
         The parameters come from the KDF profile (see ``KDF_PROFILES``). The
         default profile is the strongest one; ``profile=1`` derives again the
         key of the previous releases. Explicit ``key_len``, ``iterations``,
-        ``lanes`` and ``memory_cost`` (KiB) override the profile.
+        ``lanes`` and ``memory_cost`` (KiB) override the profile. ``iterations`` and
+        ``memory_cost`` are refused below the weakest frozen profile (1 pass,
+        64 MiB, see ``kdf_floors()``) unless ``allow_weak=True``.
 
         An empty password is refused. ``normalize`` (``'NFC'``...) applies a
         Unicode normalization to a ``str`` password, see ``Cryptor.derive``.
@@ -159,6 +172,7 @@ class FernetCryptor(Cryptor):
         The profile and the salt are not stored in the encrypted file: keep
         them with it. Returns ``(salt, urlsafe base64 key)``.
         """
+        cls._check_kdf_floors(allow_weak, iterations=iterations, memory_cost=memory_cost)
         params = cls.kdf_params(profile, key_len=key_len, iterations=iterations,
             lanes=lanes, memory_cost=memory_cost, normalize=normalize)
         salt = cls._derive_salt(salt, params)
@@ -181,8 +195,11 @@ class FernetCryptor(Cryptor):
     def _encrypt(self, chunk):
         return self.fernet.encrypt(chunk)
 
-    # Suite 0: no header in the data
-    _decrypt_suite_0 = _decrypt
+    def _decrypt_suite_0(self, chunk):
+        # Suite 0: no header in the data. A suite-1 chunk whose header words were
+        # rewritten to 0 would come out here with the copy of its header in front
+        # of the data (finding v2-C-1): refuse it.
+        return self._refuse_header_copy(self._decrypt(chunk))
 
     def _encrypt_aad(self, chunk, aad):
         return self.fernet.encrypt(aad + chunk)
@@ -198,7 +215,8 @@ class FernetCryptor(Cryptor):
 def open(filename, mode="rb", fernet_key=None,
          encoding=None, errors=None, newline=None,
          chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True,
-         atomic=False, verify_append=True, permissions=None, nofollow=False):
+         atomic=False, verify_append=True, permissions=None, nofollow=False,
+         max_chunk_size=MAX_CHUNK_SIZE):
     """Open a Fernet file in binary or text mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
@@ -224,6 +242,10 @@ def open(filename, mode="rb", fernet_key=None,
 
     ``atomic``, ``verify_append``, ``permissions`` and ``nofollow`` are
     described in :class:`cofferfile.EncryptFile`.
+
+    ``max_chunk_size`` is the biggest encrypted chunk a reader accepts (default 64 MiB,
+    see :class:`cofferfile.Cryptor`): lower it to bound the memory used before a
+    chunk is authenticated.
     """
     return _open_t(filename, mode=mode,
          encoding=encoding, errors=errors, newline=newline,
@@ -231,4 +253,5 @@ def open(filename, mode="rb", fernet_key=None,
          cryptor='fernet', fernet_key=fernet_key,
          format_version=format_version, allow_legacy=allow_legacy,
          atomic=atomic, verify_append=verify_append,
-         permissions=permissions, nofollow=nofollow)
+         permissions=permissions, nofollow=nofollow,
+         max_chunk_size=max_chunk_size)

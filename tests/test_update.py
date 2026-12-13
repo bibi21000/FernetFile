@@ -204,7 +204,7 @@ def test_tar_without_safe_filter_refuses_to_extract(tmp_path, key):
 
 # --------------------------------------------------- derive
 
-LIGHT = {"iterations": 1, "lanes": 1, "memory_cost": 64}
+LIGHT = {"iterations": 1, "lanes": 1, "memory_cost": 64, "allow_weak": True}
 
 
 @pytest.mark.parametrize("empty", ["", b""])
