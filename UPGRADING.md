@@ -40,7 +40,7 @@ frozen profiles). Upgrade the programs which read the files first, together with
   salt used to be accepted although the library itself always generates 16.
   Explicit `iterations` and `memory_cost` are refused below the weakest frozen profile (1 pass,
   64 MiB; finding v2-C-3) unless `allow_weak=True` (same key); the frozen profiles are untouched.
-* **Downgrade guard (finding v2-C-1)** — a suite 1 chunk whose format and suite words were both rewritten to 0 used to be accepted as a legacy chunk, without any check of the sequence. It is now refused (`AuthenticationError`). Nothing which is written changes. Needs the 2.0 `cofferfile` (`Cryptor._refuse_header_copy`).
+* **Downgrade guard (finding v2-C-1)** — a suite 1 chunk whose format and suite words were both rewritten to 0 used to be accepted as a legacy chunk, without any check of the sequence. It is now refused (`AuthenticationError`). Nothing which is written changes. Found before the release: no published version has a cipher suite 1, so none was affected. Needs the 2.0 `cofferfile` (`Cryptor._refuse_header_copy`).
 * **`max_chunk_size`** (finding v2-C-2) — new option of `open()`, of the class and of the `zstd` and
   `tar` layers: the biggest encrypted chunk a reader accepts (default 64 MiB). Lower it for files you do
   not trust. The `atomic=True` temporary name (v2-C-5), the entry point check (F-13) and the
