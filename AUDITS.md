@@ -109,12 +109,21 @@ with `invalid OutputFormatChoice value: 'junit'`. The `|| true` hides the failur
 stays green while the file uploaded to Codecov is empty. This is F4-L-3 (non-blocking audit)
 turning from "advisory" into "inoperative". **Patch applied:** the `audit` job is removed from
 CircleCI and replaced by `.github/workflows/pip-audit.yml`, which uses the PyPI release of
-`pip-audit` (pinned to `2.10.1`) with `--format markdown`, so no fork and no `|| true`. It
-audits `.[zstd]` (the project itself excluded), on pull requests, on pushes to `main`, every
-Monday and on demand, writes the report in the summary of the run, and **fails** when a
-vulnerability is found or when the audit cannot run. This also closes F4-L-3. Its limits: it
-resolves the dependencies on one interpreter (3.13), the pip-audit version is bumped by hand,
-and the Codecov upload of the audit result is gone. The same step (`pip install pip-audit`, then
+`pip-audit` (pinned to `2.10.1`, or `2.9.0` on Python 3.9, which 2.10 no longer supports) with
+`--format markdown`, so no fork and no `|| true`. It audits `.[zstd]` (the project itself
+excluded) on **each supported Python, 3.9 to 3.14**, because pip does not install the same
+versions everywhere (at the time of the check `pyzstd` was 0.18.0 on 3.9, 0.19.1 on 3.10 and
+0.20.1 from 3.11, and 3.9 also pulls `importlib-metadata` and `zipp`). It runs on pull
+requests, on pushes to `main`, every Monday and on demand, writes the report in the summary of
+each job, and **fails** when a vulnerability is found or when the audit cannot run. This also
+closes F4-L-3. Its limits: the pip-audit versions are bumped by hand, the audit uses
+`--disable-pip --no-deps` on the complete `pip freeze` list (no resolution of its own), and the
+Codecov upload of the audit result is gone. The job runs on `ubuntu-24.04` and not on
+`ubuntu-latest`: the first run on GitHub failed for Python 3.9 at `actions/setup-python`
+("version '3.9' with architecture 'x64' was not found for Ubuntu 26.04"), because `ubuntu-latest`
+now points to Ubuntu 26.04 and the manifest of `actions/python-versions` has no 3.9 build for
+it (it has 3.10 to 3.14). 24.04 has all six. Python 3.9 reached end of life in October 2025;
+when the project stops supporting it, the pin can go back to `ubuntu-latest`. The same step (`pip install pip-audit`, then
 `--format junit ... || true`) exists in the CircleCI configuration of CofferFile (commits
 `f98f971` and `85af705`, which touch no source file: the engine code is the one of
 `2.0.1` used for the checks above), so the engine's master report is concerned too.
@@ -166,7 +175,7 @@ The attacker needs a valid legacy chunk under the same key, for example taken fr
 - `pytest` on the repository (`pip install -e ".[zstd,test]"`): 170 passed, Python 3.12.3.
 - `bandit -c pyproject.toml -r fernetfile`: no issue identified.
 - `pip-audit 2.10.1` from PyPI with `--format junit`: rejected as an invalid choice (F5-L-4).
-- The commands of `.github/workflows/pip-audit.yml` were run locally in a clean virtual environment: the dependencies of `.[zstd]` (`cofferfile 2.0.1`, `cryptography 51.0.1`, `pyzstd 0.20.1`, `cffi`, `pycparser`, `typing_extensions`, `backports.zstd`) report no known vulnerability (exit 0); a requirement file with `cryptography==41.0.0` makes the step fail (exit 1) with the report in the summary. The workflow itself was **not run on GitHub**.
+- The two `run` steps of `.github/workflows/pip-audit.yml` were extracted from the file and run locally, in a clean virtual environment per interpreter (CPython 3.9.25, 3.10.20, 3.11.15, 3.12.13, 3.13.14, 3.14.6): the dependencies of `.[zstd]` report no known vulnerability on any of them (exit 0, summary written); a requirement file with `cryptography==41.0.0` makes the audit step fail (exit 1) with the report in the summary, checked on 3.9 (`pip-audit 2.9.0`) and 3.14. Two things the first attempts showed: `pip-audit 2.10` cannot be installed on 3.9, and without `--disable-pip` it creates a temporary virtual environment that failed here on 3.9 and 3.10 (`ensurepip`). The local runs could not reveal the runner problem above, since they do not use GitHub's runner images: the first run on GitHub failed on 3.9 at `setup-python` (reported by the maintainer; the results of the other five jobs were not given). The `actions/python-versions` manifest was then read: for Ubuntu 24.04 it lists 3.9.25, 3.10.22, 3.11.18, 3.12.16, 3.13.18 and 3.14.11; for 26.04 it has no 3.9. The corrected workflow was **not re-run on GitHub** by me.
 - `yaml.safe_load` of the three modified workflow files: valid. The modified CircleCI and GitHub jobs were **not executed**.
 - F4-C-1: reproduced with a script that builds current-format and legacy chunks (cases: legacy alone, stream + legacy, legacy + stream, stream + legacy + stream, stream + stream) under `allow_legacy` True and False.
 - PyPI JSON API and `git ls-remote --tags`: latest release and tag `1.0.1`.
