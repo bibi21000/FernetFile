@@ -139,34 +139,6 @@ jobs:
       - store_artifacts:
           path: dist
 
-  testpypi_publish:
-    executor: python
-    steps:
-      - checkout
-      - run:
-          name: Install the build tools
-          command: pip install --upgrade pip build twine
-      - run:
-          name: Build package
-          command: python -m build
-      - run:
-          name: Upload
-          command: python -m twine upload --repository testpypi --verbose --user $TWINE_USERNAME --password $TWINE_PASSWORD dist/*
-
-  pypi_publish:
-    executor: python
-    steps:
-      - checkout
-      - run:
-          name: Install the build tools
-          command: pip install --upgrade pip build twine
-      - run:
-          name: Build package
-          command: python -m build
-      - run:
-          name: Upload
-          command: python -m twine upload --verbose --user $TWINE_USERNAME --password $TWINE_PROD_PASSWORD dist/*
-
 workflows:
   ci:
     jobs:
@@ -178,17 +150,3 @@ workflows:
               python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
       - build:
           requires: [lint, test]
-#      - testpypi_publish:
-#          requires: [build]
-#          filters:
-#            branches:
-#              ignore: /.*/
-#            tags:
-#              only: /^.*[ab]+.*$/
-#      - pypi_publish:
-#          requires: [build]
-#          filters:
-#            branches:
-#              ignore: /.*/
-#            tags:
-#              only: /^[0-9.]+$/
