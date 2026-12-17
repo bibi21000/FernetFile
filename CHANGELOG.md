@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - An exception leaving the `with` block of a writer aborts the file: a reader reports it as truncated (`TruncatedError`) instead of accepting a partial file.
 - Invalid zstd option keys raise `TypeError` (they were silently dropped).
 - The `tar` classes honour `chunk_size` (it was replaced by the default).
+- Release process: a tag `vX.Y.Z` triggers the GitHub workflow (build, TestPyPI rehearsal that never blocks, PyPI with Trusted Publishing, GitHub release). `make release` runs the checks, regenerates the doc, then pushes the commit and the tag; manual `twine upload` is refused (no provenance attestation).
 - Explicit `iterations` and `memory_cost` of `derive()` below the weakest frozen profile (1 pass, 64 MiB) are refused (finding v2-C-3); `allow_weak=True` accepts them and gives the same key.
 
 ### Documentation
