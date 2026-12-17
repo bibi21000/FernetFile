@@ -61,14 +61,24 @@ Things to do on your side:
   3.9.23, 3.10.18, 3.11.13, 3.12.11 and 3.13.4. Run a patched Python when you
   extract an archive you do not fully trust. Where the interpreter has no extraction
   filter at all, `UnsafeExtractionError` is raised.
+* **Legacy chunks.** By default (`allow_legacy=True`) a reader still accepts
+  pre-2.0 legacy chunks, and they are accepted wherever they appear: a valid legacy
+  chunk encrypted with the same key can be spliced after, or between, current-format
+  streams and its plaintext is returned (reproduced, finding F4-C-1 in
+  [AUDITS.md](AUDITS.md)). When you open files that may be attacker-modified and
+  that you know are in the current format, pass `allow_legacy=False`: any legacy
+  chunk is then refused. See [UPGRADING.md](UPGRADING.md) to migrate old files.
 * **Permissions.** New files are created with mode 0600; `atomic=True` writes a
   temporary file in the destination directory and renames it when the file is closed.
+  It protects against partial writes, **not** against another local user who can
+  write in that directory: use a directory only you can write to (finding F4-C-2
+  in [AUDITS.md](AUDITS.md)).
 
 The reports in [AUDITS.md](AUDITS.md) were produced with AI models: they record what
 was checked and what was found, they are **not** the certification of an independent
 audit.
 
-## Fernet token timestamps (finding F-7)
+## Fernet token timestamps (finding F-7, F4-I-1 in report v4.0)
 
 A Fernet token is `version ‖ timestamp ‖ IV ‖ ciphertext ‖ HMAC`: the 8-byte
 timestamp is authenticated but **not encrypted**. FernetFile stores one raw

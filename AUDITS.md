@@ -8,14 +8,168 @@ compared over time.
 The shared engine (`cofferfile`) has the master report, with the cross-project
 summary of all findings: [CofferFile/AUDITS.md](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md).
 Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
-`v2-C-n` for report v2.0). Sibling reports: [CofferFile (engine)](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) · [AesFile](https://github.com/bibi21000/AesFile/blob/main/AUDITS.md) · [NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md) · [TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
+`v2-C-n` for report v2.0, `F4-x-n` for v4.0, `F5-x-n` for v5.0; `F-7` = `v2-F-3` = `F4-I-1`). Sibling reports: [CofferFile (engine)](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) · [AesFile](https://github.com/bibi21000/AesFile/blob/main/AUDITS.md) · [NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md) · [TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v4.0** (below, first) | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
+| **v5.0** (below, first) | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
+| v4.0 | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
 | v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v5.0 — 2026-12-17
+
+| Field | Value |
+|---|---|
+| **Report version** | 5.0 — verification and correction pass on report v4.0 |
+| **Date** | 2026-12-17 |
+| **Auditor** | Claude (Anthropic) |
+| **Agent / model version** | Claude Sonnet 5.5 (same model family as the author of report v2.0: this pass is **not** independent of v2.0) |
+| **Repository** | https://github.com/bibi21000/FernetFile |
+| **Reviewed baseline** | `c9c39c949c6a11453e1de085c1af36443c201d78` (`main`, commit "Update circleci" on top of the merge of the v4.0 audit, `5f7f6dd`) |
+| **Package version** | `fernetfile 2.0.0` (repository) — **PyPI still serves `1.0.1`**, see F5-M-1 |
+| **Engine used for the checks** | `cofferfile 2.0.1` from PyPI (v4.0 reviewed 2.0.0), `cryptography 51.0.1`, `pyzstd 0.20.1`, Python 3.12.3 |
+| **Scope** | Claims of report v4.0 re-checked against the repository, CI and release configuration; dynamic verification of F4-C-1; status of the findings of v2.0 and v3.0; `SECURITY.md` consistency |
+| **Method** | Configuration and source review, test execution, targeted reproduction, query of the PyPI JSON API and of the Git tags |
+| **Dynamic verification** | Test suite run: **170 passed** (Python 3.12.3 only; its `tarfile` is older than the patched releases, so the tar tests print `UnpatchedTarfileWarning`). F4-C-1 and v2-C-5 reproduced or not as described below. No fuzzing, no race reproduction (F4-C-2), no run on the other Python versions of the matrix. |
+| **Not verified** | GitHub repository settings (branch protection, environment reviewers, secrets exposure to forks), CircleCI project settings, PyPI artifact contents |
+
+### 1. Summary
+
+Report v4.0 holds up: its main finding (F4-C-1) is reproduced, and the test file it added
+passes. It has four factual errors (section 2), it misses the absence of a gate before publication (F5-L-2) and does not say that the
+2.0.0 hardening is not on PyPI (F5-M-1). On the CI side, the maintainer's commit
+"Update circleci" (made while this pass was under way) already removes the unused system
+packages and extras and the `pip-audit` fork, but it leaves the dependency audit silently
+inoperative (F5-L-4). The patch moves that audit to a GitHub Actions workflow and fixes the
+remaining points and `SECURITY.md`.
+
+### 2. Corrections to report v4.0
+
+| v4.0 statement | What the repository shows |
+|---|---|
+| CircleCI does not establish coverage for Python 3.13 and 3.14 (section 4) | **Incorrect.** The `test` matrix runs 3.9 to 3.14. Only a header comment of `.circleci/config.yml` still said 3.9–3.12 (fixed). |
+| Mutable action tags: adopt Dependabot or Renovate (section 4) | **Partly incorrect.** `.github/dependabot.yml` already exists (github-actions and pip, weekly; three bump branches dated 2026-12-13 are open and unmerged) and `static.yml` is already pinned by SHA. The gap is `python-publish.yml` and `codeql.yml`; the publication step used `pypa/gh-action-pypi-publish@release/v1`, which is a **branch**, in a job that has `id-token: write`. |
+| ruff, bandit and pip-audit must run in CI (section 5) | **bandit did not run in CI**; only `make release-check` ran it. The CI comment also referred to a `[tool.ruff]` table that does not exist in `pyproject.toml`. `bandit -c pyproject.toml -r fernetfile` now reports no issue. |
+| Engine reviewed: `cofferfile 2.0.0` | The version on PyPI is **2.0.1**; the F4-C-1 reproduction below uses it. |
+
+### 3. Findings
+
+#### F5-M-1 — Medium — The 2.0.0 hardening is not available to PyPI users
+
+`pyproject.toml` says `2.0.0` and the CHANGELOG dates it 2026/12/13, but the Git tags stop at
+`v1.0.1` and PyPI's latest release is `1.0.1` (2026-12-07), whose metadata requires
+`cofferfile` without a lower bound. `pip install fernetfile` therefore still installs the
+version without header authentication, `0600` files, `atomic`, `verify_append` or
+`max_chunk_size`. This is the situation of v2-C-6, which neither v3.0 nor v4.0 reports as
+open or closed. **Recommendation:** release 2.0.0 with the tag workflow; until then, say
+in the README that the repository and PyPI differ.
+
+#### F5-L-1 — Low — Moving references in CI
+
+At the time of v4.0 the `audit` job installed `pip-audit` from a **branch** of a personal
+fork, in a job where `CODECOV_TOKEN` is available as an environment variable: a moved
+branch would have run with that token. The commit "Update circleci" replaced the fork with
+the PyPI package, which closes this reference but creates F5-L-4. Still moving:
+`codecov-cli` is installed unpinned in the `test` job (it was also in the removed `audit` job), and the tests install `cofferfile` from
+Git (F4-L-2, still open). **Patch applied:** the actions of `python-publish.yml` and
+`codeql.yml` are pinned by SHA (they were tags, and `pypa/gh-action-pypi-publish@release/v1`
+a branch, in a job with `id-token: write`). **Left open:** `codecov-cli` (pin a version) and
+the `cofferfile` Git install.
+
+#### F5-L-2 — Low — Publication has no gate
+
+A `v*` tag publishes to PyPI without running the tests and without a human approval. The
+TestPyPI rehearsal is deliberately non-blocking, and publication runs when it fails. Trusted
+Publishing removes the stored token, but a bad tag is irreversible on PyPI. **Recommendation
+(GitHub settings, not in the patch):** required reviewers on the `pypi` environment, and a
+`needs:` on a test job in `python-publish.yml`. The commented `pypi_publish` jobs with
+`twine` passwords in CircleCI contradict the policy "manual `twine upload` is refused" and
+should be deleted.
+
+#### F5-L-3 — Low — The dependency audit did not cover the optional extra, and used non-existent ones
+
+The `audit` and `build` jobs installed `.[cli]` and `.[fido]`, extras that `pyproject.toml`
+does not define (pip only warns), plus system packages for `pyperclip` and `fido2`
+(`xclip`, `libpcsclite-dev`), apparently copied from another project, while `.[zstd]` was
+never audited, so `pyzstd` was outside `pip-audit`. The commit "Update circleci" fixes the
+`audit` job (system packages and extras removed, `.[zstd]` added). **Patch applied** for what
+remains: the `build` job still installed the wheel with `[cli]` and called the step "start
+the CLI"; it now installs the wheel and imports it.
+
+#### F5-L-4 — Low — Since "Update circleci", the dependency audit produces nothing
+
+The `pip-audit` step runs `pip-audit ... --format junit ... || true`. The format `junit` is
+provided by the fork that was removed; the PyPI release (`pip-audit 2.10.1`, reproduced)
+accepts only `columns`, `json`, `cyclonedx-json`, `cyclonedx-xml` and `markdown` and exits
+with `invalid OutputFormatChoice value: 'junit'`. The `|| true` hides the failure, so the job
+stays green while the file uploaded to Codecov is empty. This is F4-L-3 (non-blocking audit)
+turning from "advisory" into "inoperative". **Patch applied:** the `audit` job is removed from
+CircleCI and replaced by `.github/workflows/pip-audit.yml`, which uses the PyPI release of
+`pip-audit` (pinned to `2.10.1`) with `--format markdown`, so no fork and no `|| true`. It
+audits `.[zstd]` (the project itself excluded), on pull requests, on pushes to `main`, every
+Monday and on demand, writes the report in the summary of the run, and **fails** when a
+vulnerability is found or when the audit cannot run. This also closes F4-L-3. Its limits: it
+resolves the dependencies on one interpreter (3.13), the pip-audit version is bumped by hand,
+and the Codecov upload of the audit result is gone. The same step (`pip install pip-audit`, then
+`--format junit ... || true`) exists in the CircleCI configuration of CofferFile (commits
+`f98f971` and `85af705`, which touch no source file: the engine code is the one of
+`2.0.1` used for the checks above), so the engine's master report is concerned too.
+
+#### F5-I-1 — Informational — `SECURITY.md` was behind report v4.0
+
+It did not mention `allow_legacy` (the mitigation of F4-C-1 lived only in `UPGRADING.md`),
+described `atomic=True` without the limit of F4-C-2, and used the old ID F-7 for what v4.0
+calls F4-I-1. **Patch applied.**
+
+### 4. Verification of F4-C-1 (reproduced)
+
+With `fernetfile 2.0.0` and `cofferfile 2.0.1`, a stream written by the current format
+followed by one legacy chunk (header `(0,0)`, raw Fernet token, same key) is read without
+error under the default `allow_legacy=True`, and the legacy plaintext is returned after the
+real data. The same holds with the legacy chunk between two current streams, and with a
+legacy chunk before one. With `allow_legacy=False` every one of these files is refused.
+The attacker needs a valid legacy chunk under the same key, for example taken from an old
+1.x file. F4-C-1 is confirmed as v4.0 describes it.
+
+### 5. Status of the earlier findings
+
+| ID | Status at this baseline |
+|---|---|
+| v2-C-1 / F-3 (header rewrite to `(0,0)`) | Guard present; residual form is **F4-C-1 (open)**, mitigated by `allow_legacy=False` |
+| v2-C-2 (`max_chunk_size`) | Fixed per CHANGELOG 2.0.0; boundary tests pass |
+| v2-C-3 (KDF floor) | Fixed for `iterations` and `memory_cost`. `lanes` is not floored (`derive()` and `_check_kdf_floors` only check those two), which the v3.0 recommendation asked for; low impact, noted |
+| v2-C-4 / F4-I-3 (whole-stream splicing, replay) | Open by design, documented |
+| v2-C-5 (`atomic=True`, name over 241 bytes) | **Not reproduced**: names of 200 to 255 bytes were written without error |
+| v2-C-6 (PyPI lacks the hardening) | **Open**, see F5-M-1 |
+| v2-C-7 (`SECURITY.md` template) | Fixed (reporting channel, scope); updated again here |
+| v2-F-1 / F4-I-2 (AES-128) | Open by nature of Fernet, documented |
+| v2-F-2 (non-canonical base64) | Not re-tested; inherent, no integrity impact per v2.0 |
+| v2-F-3 = F-7 = F4-I-1 (readable timestamps) | Open by nature of Fernet, documented in `SECURITY.md` |
+| F4-C-2 (atomic path race) | Not reproduced here; `SECURITY.md` now states the limit |
+| F4-L-1 / F4-L-2 | Open (F4-L-2 partly), see F5-L-1 for the CI side |
+| F4-L-3 (non-blocking audit) | Closed by the patch: the audit moves to GitHub Actions and fails on findings (F5-L-4). Until it is applied, the CircleCI audit produces no output |
+
+### 6. Remediation plan
+
+1. Release 2.0.0 (F5-M-1).
+2. Decide whether the next major version makes `allow_legacy=False` the default (F4-C-1).
+3. Add reviewers on the `pypi` environment and a test gate before publication (F5-L-2).
+4. Pin `codecov-cli` and use a released `cofferfile` in CI (F5-L-1, F4-L-2).
+5. Merge the `pip-audit` workflow, and mark it as a required check on `main` (F4-L-3, F5-L-4).
+
+### 7. Verification record
+
+- `pytest` on the repository (`pip install -e ".[zstd,test]"`): 170 passed, Python 3.12.3.
+- `bandit -c pyproject.toml -r fernetfile`: no issue identified.
+- `pip-audit 2.10.1` from PyPI with `--format junit`: rejected as an invalid choice (F5-L-4).
+- The commands of `.github/workflows/pip-audit.yml` were run locally in a clean virtual environment: the dependencies of `.[zstd]` (`cofferfile 2.0.1`, `cryptography 51.0.1`, `pyzstd 0.20.1`, `cffi`, `pycparser`, `typing_extensions`, `backports.zstd`) report no known vulnerability (exit 0); a requirement file with `cryptography==41.0.0` makes the step fail (exit 1) with the report in the summary. The workflow itself was **not run on GitHub**.
+- `yaml.safe_load` of the three modified workflow files: valid. The modified CircleCI and GitHub jobs were **not executed**.
+- F4-C-1: reproduced with a script that builds current-format and legacy chunks (cases: legacy alone, stream + legacy, legacy + stream, stream + legacy + stream, stream + stream) under `allow_legacy` True and False.
+- PyPI JSON API and `git ls-remote --tags`: latest release and tag `1.0.1`.
 
 ---
 
