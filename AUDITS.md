@@ -28,9 +28,9 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 | **Auditor** | OpenAI — ChatGPT |
 | **Agent / model version** | GPT-6 |
 | **Repository** | https://github.com/bibi21000/FernetFile |
-| **Reviewed baseline** | \`6a070b7ace21fd11d708440348a93ef015692c63\` (\`main\`) |
-| **Package version** | \`fernetfile 2.0.0\` |
-| **Engine dependency** | \`cofferfile>=2.0.0,<3\` |
+| **Reviewed baseline** | `6a070b7ace21fd11d708440348a93ef015692c63` (`main`) |
+| **Package version** | `fernetfile 2.0.0` |
+| **Engine dependency** | `cofferfile>=2.0.0,<3` |
 | **Scope** | Fernet wrapper, tar/zstd adapters, packaging, security policy, tests, CircleCI and GitHub release workflow; relevant CofferFile 2.0.0 engine findings |
 | **Threat model** | Malicious encrypted files; ciphertext splicing, replay, truncation and tampering; untrusted tar archives; resource exhaustion; concurrent/local filesystem attackers; weak caller parameters; CI/release supply-chain risks |
 | **Method** | Source and test review, configuration review, comparison with the current CofferFile master audit, and attack-path analysis |
@@ -39,7 +39,7 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 ### 1. Executive summary
 
-**No new Fernet-specific critical or high vulnerability was established by this source review. The principal residual concerns are inherited from the shared CofferFile engine and the compatibility defaults exposed by FernetFile.** The most consequential issue to review is legacy stream acceptance: FernetFile defaults to \`allow_legacy=True\`, and the current CofferFile master audit describes legacy-chunk injection at boundaries between independently sealed v1 streams. A second medium-severity inherited concern affects the filesystem race assumptions of \`atomic=True\` when an attacker can modify the destination directory concurrently.
+**No new Fernet-specific critical or high vulnerability was established by this source review. The principal residual concerns are inherited from the shared CofferFile engine and the compatibility defaults exposed by FernetFile.** The most consequential issue to review is legacy stream acceptance: FernetFile defaults to `allow_legacy=True`, and the current CofferFile master audit describes legacy-chunk injection at boundaries between independently sealed v1 streams. A second medium-severity inherited concern affects the filesystem race assumptions of `atomic=True` when an attacker can modify the destination directory concurrently.
 
 The current Fernet wrapper is materially stronger than the 1.x code described by the earliest reports. The source now authenticates the chunk header by embedding its copy inside the Fernet token, rejects the suite-0 header-copy downgrade through the engine guard, enforces an Argon2id cost floor unless the caller explicitly opts into weak parameters, validates salt length, and exposes the unauthenticated chunk-length ceiling through the plain, zstd and tar APIs.
 
@@ -55,52 +55,52 @@ This report does not treat a compatibility option, a documented metadata leak, o
 
 ### 2. Verified strengths in the current source
 
-1. **Per-chunk authenticated encryption.** Token creation and verification are delegated to \`cryptography.fernet.Fernet\`; invalid tokens are mapped to the project's authentication error contract.
-2. **Header binding in suite 1.** Fernet has no associated-data API. The wrapper prepends the engine-provided header copy to plaintext before encryption and compares it after decryption with \`hmac.compare_digest\`. A modified authenticated header is rejected.
-3. **Downgrade guard present.** \`FernetCryptor._decrypt_suite_0()\` calls the engine's \`_refuse_header_copy()\`. The old \`(format=0, suite=0)\` downgrade is therefore no longer an open finding in the current source. This is a source confirmation, not a fresh dynamic reproduction.
-4. **Key validation before file opening.** \`FernetCryptor.__init__\` constructs a Fernet object before the engine opens or truncates the destination. Existing tests cover invalid keys and preservation of existing file contents.
-5. **KDF profiles and salt validation.** The wrapper defines frozen Argon2id profiles 1 and 2, with profile 2 as default. Explicit \`iterations\` and \`memory_cost\` values below the weakest frozen profile are rejected unless \`allow_weak=True\`. Caller-provided salts pass through engine type/length validation. The explicit weak override remains a deliberate escape hatch and must not be used for production passwords.
-6. **Resource ceiling is reachable.** \`max_chunk_size\` is exposed by the main constructor and \`open()\`, and forwarded by the zstd and tar adapters. The default remains 64 MiB.
-7. **Filesystem hardening is exposed.** \`atomic\`, \`verify_append\`, \`permissions\` and \`nofollow\` are forwarded to CofferFile. Their actual filesystem semantics remain engine responsibilities.
-8. **Tar extraction protections.** The tar wrapper uses the engine's safe extraction mixin. README and SECURITY.md correctly warn that extraction safety depends on running a Python release containing the relevant \`tarfile\` security fixes.
+1. **Per-chunk authenticated encryption.** Token creation and verification are delegated to `cryptography.fernet.Fernet`; invalid tokens are mapped to the project's authentication error contract.
+2. **Header binding in suite 1.** Fernet has no associated-data API. The wrapper prepends the engine-provided header copy to plaintext before encryption and compares it after decryption with `hmac.compare_digest`. A modified authenticated header is rejected.
+3. **Downgrade guard present.** `FernetCryptor._decrypt_suite_0()` calls the engine's `_refuse_header_copy()`. The old `(format=0, suite=0)` downgrade is therefore no longer an open finding in the current source. This is a source confirmation, not a fresh dynamic reproduction.
+4. **Key validation before file opening.** `FernetCryptor.__init__` constructs a Fernet object before the engine opens or truncates the destination. Existing tests cover invalid keys and preservation of existing file contents.
+5. **KDF profiles and salt validation.** The wrapper defines frozen Argon2id profiles 1 and 2, with profile 2 as default. Explicit `iterations` and `memory_cost` values below the weakest frozen profile are rejected unless `allow_weak=True`. Caller-provided salts pass through engine type/length validation. The explicit weak override remains a deliberate escape hatch and must not be used for production passwords.
+6. **Resource ceiling is reachable.** `max_chunk_size` is exposed by the main constructor and `open()`, and forwarded by the zstd and tar adapters. The default remains 64 MiB.
+7. **Filesystem hardening is exposed.** `atomic`, `verify_append`, `permissions` and `nofollow` are forwarded to CofferFile. Their actual filesystem semantics remain engine responsibilities.
+8. **Tar extraction protections.** The tar wrapper uses the engine's safe extraction mixin. README and SECURITY.md correctly warn that extraction safety depends on running a Python release containing the relevant `tarfile` security fixes.
 
 ### 3. Findings
 
 #### F4-C-1 — Medium — Legacy chunk injection at boundaries between sealed streams
 
-- **Where:** \`fernetfile/__init__.py\` constructor and \`open()\`; CofferFile 2.0.0 stream state machine.
-- **Evidence:** \`allow_legacy=True\` is the default in both public entry points. The tar and zstd adapters also default this option to true and forward it.
+- **Where:** `fernetfile/__init__.py` constructor and `open()`; CofferFile 2.0.0 stream state machine.
+- **Evidence:** `allow_legacy=True` is the default in both public entry points. The tar and zstd adapters also default this option to true and forward it.
 - **What:** The current CofferFile master audit (v4-C-1, 2026-12-15) describes a state transition in which a completed v1 stream resets stream state. With legacy input enabled, a legacy v0 chunk can then be accepted at a stream boundary — before, after, or between independently sealed v1 streams. For Fernet, this matters because suite 0 is the legacy unauthenticated-header mode. An attacker needs a valid legacy chunk encrypted under the same key; this is not a ciphertext-only forgery and does not reveal the key.
 - **Impact:** Unexpected plaintext may be injected into output assembled from multiple streams, even though each v1 stream segment authenticates independently. Applications assuming that decrypted output is exactly one uninterrupted v1 stream must not silently accept legacy chunks.
 - **Status:** Inherited engine concern; not dynamically reproduced in this audit. The wrapper default makes the affected engine path reachable.
-- **Recommendation:** For new applications and untrusted input, explicitly use \`allow_legacy=False\`. Consider making strict mode the default in a future major release, with a migration path for legacy files. Add a regression test that constructs a valid legacy Fernet chunk and attempts insertion before, between and after v1 streams. The engine should reject mixed-format streams once a v1 stream has been accepted, or require an explicit compatibility mode.
+- **Recommendation:** For new applications and untrusted input, explicitly use `allow_legacy=False`. Consider making strict mode the default in a future major release, with a migration path for legacy files. Add a regression test that constructs a valid legacy Fernet chunk and attempts insertion before, between and after v1 streams. The engine should reject mixed-format streams once a v1 stream has been accepted, or require an explicit compatibility mode.
 
 #### F4-C-2 — Medium — Atomic output replacement has a destination-path race
 
-- **Where:** CofferFile 2.0.0 \`EncryptFile._open_atomic()\` and \`_finish_atomic()\`; exposed by FernetFile's \`atomic=True\`.
+- **Where:** CofferFile 2.0.0 `EncryptFile._open_atomic()` and `_finish_atomic()`; exposed by FernetFile's `atomic=True`.
 - **What:** The current CofferFile master audit (v4-C-2) identifies a time-of-check/time-of-use window between inspecting the destination and replacing it on close. It also notes path-based permission copying and platform-dependent symlink handling. An attacker with write access to the destination directory may be able to change the destination entry during the writer's lifetime.
 - **Impact:** The final replacement may not have the destination identity or permission semantics the caller assumed. Consequences depend on directory ownership, platform and filesystem behaviour; this is not a cryptographic break.
 - **Status:** Inherited engine finding; not reproduced against a live filesystem here.
-- **Recommendation:** Do not treat \`atomic=True\` or \`nofollow=True\` as a complete defence when writing into an attacker-controlled directory. Use a private directory with restrictive permissions. The engine should use descriptor-based permission operations and revalidate the destination immediately before replacement, with platform-specific symlink/hard-link race tests.
+- **Recommendation:** Do not treat `atomic=True` or `nofollow=True` as a complete defence when writing into an attacker-controlled directory. Use a private directory with restrictive permissions. The engine should use descriptor-based permission operations and revalidate the destination immediately before replacement, with platform-specific symlink/hard-link race tests.
 
 #### F4-L-1 — Low — Pre-authentication buffering can consume substantial memory
 
-- **Where:** CofferFile decrypt reader; FernetFile's \`max_chunk_size\` default.
+- **Where:** CofferFile decrypt reader; FernetFile's `max_chunk_size` default.
 - **What:** The chunk length is read from an unauthenticated header before Fernet authentication can occur. The engine rejects lengths above the configured cap, but a hostile input declaring a permitted length can still cause buffering up to that cap before authentication. The default cap is 64 MiB; temporary buffers may increase peak memory beyond the declared chunk size.
 - **Impact:** A malicious input can cause significant memory pressure. Multiple concurrent readers multiply the cost. The limit prevents unbounded allocation but is not a low-memory safe default for every untrusted-input service.
-- **Recommendation:** Set a workload-specific smaller \`max_chunk_size\` for untrusted files, account for concurrent readers, and reject oversized files at the application boundary. Do not lower the cap below the legitimate encrypted chunk size. Keep the cap propagated through plain, zstd and tar wrappers.
+- **Recommendation:** Set a workload-specific smaller `max_chunk_size` for untrusted files, account for concurrent readers, and reject oversized files at the application boundary. Do not lower the cap below the legitimate encrypted chunk size. Keep the cap propagated through plain, zstd and tar wrappers.
 
 #### F4-L-2 — Low — CI tests install a moving CofferFile checkout instead of the declared dependency
 
-- **Where:** \`.circleci/config.yml\`, shared \`install\` command.
-- **What:** CI installs \`cofferfile\` directly from the repository's moving default branch before installing FernetFile in editable mode. In contrast, \`pyproject.toml\` declares \`cofferfile>=2.0.0,<3\`. The test environment may therefore exercise a different engine revision from the minimum supported released dependency, and the same FernetFile commit may produce different results as the engine's default branch changes.
+- **Where:** `.circleci/config.yml`, shared `install` command.
+- **What:** CI installs `cofferfile` directly from the repository's moving default branch before installing FernetFile in editable mode. In contrast, `pyproject.toml` declares `cofferfile>=2.0.0,<3`. The test environment may therefore exercise a different engine revision from the minimum supported released dependency, and the same FernetFile commit may produce different results as the engine's default branch changes.
 - **Impact:** Reduced reproducibility and a risk that compatibility regressions against the declared dependency range are missed. It also complicates attribution of failures to FernetFile versus CofferFile.
 - **Recommendation:** Make the normal compatibility job install FernetFile against the declared released dependency. Add a separate integration job against a pinned CofferFile commit or release candidate. Record the engine version in test logs. Test the lowest supported dependency version and a current compatible release.
 
 #### F4-L-3 — Low — Dependency audit is explicitly non-blocking
 
-- **Where:** \`.circleci/config.yml\`, \`pip-audit\` step.
-- **What:** The audit command ends with \`|| true\`, so a positive vulnerability result or an audit execution failure does not fail the job. The configuration comments also state that the audit is informative only.
+- **Where:** `.circleci/config.yml`, `pip-audit` step.
+- **What:** The audit command ends with `|| true`, so a positive vulnerability result or an audit execution failure does not fail the job. The configuration comments also state that the audit is informative only.
 - **Impact:** The pipeline can remain green while a known vulnerable dependency is present or the audit tool fails. This may be intentional, but it should not be mistaken for an enforced security gate.
 - **Recommendation:** Preserve a non-blocking informational job if desired, but add a separate scheduled or release-gating policy that fails on vulnerabilities above a chosen severity after an explicit exception/allowlist mechanism. Distinguish tool failure from a clean audit.
 
@@ -109,12 +109,12 @@ This report does not treat a compatibility option, a documented metadata leak, o
 - **Where:** Fernet token format; every encrypted chunk.
 - **What:** Fernet tokens contain an authenticated but unencrypted timestamp. Anyone who obtains the encrypted file can decode the token timestamp without knowing the key. Since FernetFile writes one token per chunk, the file can expose approximate chunk creation or append times.
 - **Impact:** Activity-pattern and timing metadata leakage. This does not enable plaintext recovery or token forgery.
-- **Status:** Documented in SECURITY.md and covered by \`tests/test_audit_edges.py::test_chunk_timestamps_are_readable_without_the_key_characterization\`.
+- **Status:** Documented in SECURITY.md and covered by `tests/test_audit_edges.py::test_chunk_timestamps_are_readable_without_the_key_characterization`.
 - **Recommendation:** Retain the warning. Do not use FernetFile where per-chunk timestamp privacy is a requirement.
 
 #### F4-I-2 — Informational — Fernet confidentiality is AES-128, not AES-256
 
-- **Where:** Fernet construction in \`cryptography\`.
+- **Where:** Fernet construction in `cryptography`.
 - **What:** Fernet uses AES-128-CBC with HMAC-SHA256. Its 256-bit key material is split between encryption and authentication; deriving a 256-bit key does not make the confidentiality primitive AES-256.
 - **Impact:** This is a property of the Fernet specification, not an implementation defect.
 - **Recommendation:** Keep the cryptographic construction accurately documented and do not describe the scheme as providing AES-256 confidentiality.
@@ -124,38 +124,38 @@ This report does not treat a compatibility option, a documented metadata leak, o
 - **Where:** CofferFile stream framing; FernetFile SECURITY.md.
 - **What:** A complete valid stream encrypted with the same key can be concatenated with or substituted for another complete stream. The stream format authenticates each stream's contents and internal chunk order, but it does not bind ciphertext to an application-level file name, record identifier or expected destination.
 - **Impact:** An application relying on the key alone to prove file identity may accept a valid but wrong file or appended stream. This is distinct from legacy chunk-boundary injection in F4-C-1.
-- **Status:** Already documented in SECURITY.md and characterized in \`tests/test_audit_boundaries.py::test_whole_streams_can_be_spliced_and_reordered_characterization\`.
+- **Status:** Already documented in SECURITY.md and characterized in `tests/test_audit_boundaries.py::test_whole_streams_can_be_spliced_and_reordered_characterization`.
 - **Recommendation:** Where identity matters, bind an expected record identifier or context in an authenticated application-level envelope, or use distinct keys per security domain. Verify the complete stream before acting on its contents.
 
 ### 4. Packaging, platform and release review
 
-- \`pyproject.toml\` correctly requires \`cryptography>=43.0.0\` for the Argon2id API and constrains CofferFile to the 2.x series. There is no lock file in the reviewed top-level packaging configuration; this is acceptable for a library but makes CI pinning and reproducibility more important.
+- `pyproject.toml` correctly requires `cryptography>=43.0.0` for the Argon2id API and constrains CofferFile to the 2.x series. There is no lock file in the reviewed top-level packaging configuration; this is acceptable for a library but makes CI pinning and reproducibility more important.
 - Python support is declared from 3.9 through 3.14. The CircleCI configuration describes a test matrix for Python 3.9–3.12; the reviewed configuration does not establish test coverage for 3.13 or 3.14. Add those versions when dependencies and runners support them.
-- The GitHub publish workflow checks that the tag matches the package version, builds distributions, runs \`twine check\`, and uses PyPI Trusted Publishing via OIDC. These are positive controls.
+- The GitHub publish workflow checks that the tag matches the package version, builds distributions, runs `twine check`, and uses PyPI Trusted Publishing via OIDC. These are positive controls.
 - The publish workflow does not itself run the full test suite before publishing. The separate CircleCI pipeline should be made a required release gate or the release workflow should run tests against the exact tagged source.
-- GitHub Actions are referenced by version tags (for example \`actions/checkout@v7\`, \`actions/setup-python@v7\`, \`actions/upload-artifact@v7\`, \`actions/download-artifact@v8\`) and the PyPI action uses \`pypa/gh-action-pypi-publish@release/v1\`. Tags are mutable references. Pin third-party actions to full commit SHAs and use Dependabot/Renovate to manage updates.
+- GitHub Actions are referenced by version tags (for example `actions/checkout@v7`, `actions/setup-python@v7`, `actions/upload-artifact@v7`, `actions/download-artifact@v8`) and the PyPI action uses `pypa/gh-action-pypi-publish@release/v1`. Tags are mutable references. Pin third-party actions to full commit SHAs and use Dependabot/Renovate to manage updates.
 - The CircleCI dependency audit is non-blocking as described in F4-L-3. The audit result should be visible and policy should clearly define which severities block release.
 - No current PyPI wheel/sdist was downloaded or compared with this repository baseline in this pass. No claim is made that published 2.0.0 artifacts are byte-for-byte identical to this source tree. Verify release artifacts and provenance independently before relying on release parity.
 - The security policy now provides GitHub private vulnerability reporting and describes supported versions. This is a positive improvement over the template policy described in earlier reports.
 
 ### 5. Test coverage and new boundary test
 
-Existing coverage already includes wrong keys, malformed keys, no-truncation-on-bad-key, payload/header tampering, truncation at every offset, trailing garbage, chunk drop/swap/replay, partial header downgrade, full \`(0,0)\` downgrade rejection, KDF profile/salt/password boundaries, timestamp disclosure, and \`max_chunk_size\` propagation through plain, zstd and tar layers.
+Existing coverage already includes wrong keys, malformed keys, no-truncation-on-bad-key, payload/header tampering, truncation at every offset, trailing garbage, chunk drop/swap/replay, partial header downgrade, full `(0,0)` downgrade rejection, KDF profile/salt/password boundaries, timestamp disclosure, and `max_chunk_size` propagation through plain, zstd and tar layers.
 
-This audit adds \`tests/test_gpt6_limit_boundaries.py\`, a parameterized exact-limit regression test with seven payload lengths: 0, 1, chunk-size minus one, exact chunk size, chunk-size plus one, two exact chunks, and two chunks plus one byte. For each fixture it reads the declared encrypted chunk lengths from frame headers, verifies that the largest exact declared length is accepted, and verifies that reducing the cap by exactly one byte rejects the same input.
+This audit adds `tests/test_gpt6_limit_boundaries.py`, a parameterized exact-limit regression test with seven payload lengths: 0, 1, chunk-size minus one, exact chunk size, chunk-size plus one, two exact chunks, and two chunks plus one byte. For each fixture it reads the declared encrypted chunk lengths from frame headers, verifies that the largest exact declared length is accepted, and verifies that reducing the cap by exactly one byte rejects the same input.
 
 **Execution status:** the new test file was committed to the audit branch but was not run in this audit environment. No pass/fail count is claimed. The complete suite, ruff, bandit, pip-audit and supported-Python matrix must run in CI before relying on it.
 
 Recommended next tests (not added in this pass):
-1. Legacy Fernet chunk insertion before, between and after v1 streams, with both \`allow_legacy=True\` and \`False\`.
+1. Legacy Fernet chunk insertion before, between and after v1 streams, with both `allow_legacy=True` and `False`.
 2. Atomic replacement race tests on POSIX and Windows, including symlink replacement and permission preservation.
-3. Memory-pressure tests using a deliberately low \`max_chunk_size\` and a hostile declared length at, below and above the limit.
+3. Memory-pressure tests using a deliberately low `max_chunk_size` and a hostile declared length at, below and above the limit.
 4. A release test job that installs the built wheel in a clean environment and runs the public API tests against the exact tagged artifact.
 5. Atheris or Hypothesis fuzzing of frame parsing, truncated reads, malformed Fernet tokens and mixed legacy/v1 stream transitions.
 
 ### 6. Prioritized remediation plan
 
-1. **High priority:** decide the compatibility policy for \`allow_legacy\`; use \`False\` for untrusted input and address mixed legacy/v1 stream boundaries in CofferFile.
+1. **High priority:** decide the compatibility policy for `allow_legacy`; use `False` for untrusted input and address mixed legacy/v1 stream boundaries in CofferFile.
 2. **High priority:** harden CofferFile atomic destination replacement against directory attackers; until then, document and enforce private destination directories for sensitive use.
 3. **Medium priority:** use released/pinned CofferFile versions in compatibility CI and add a separate pinned integration job for engine development.
 4. **Medium priority:** make dependency-audit failures visible and define a release-blocking severity policy.
@@ -167,10 +167,10 @@ Recommended next tests (not added in this pass):
 ### 7. Verification record
 
 - Repository metadata and source baseline were retrieved on 2026-12-17.
-- Baseline commit reviewed: \`6a070b7ace21fd11d708440348a93ef015692c63\`.
+- Baseline commit reviewed: `6a070b7ace21fd11d708440348a93ef015692c63`.
 - Current FernetFile source, package metadata, security policy, tests, CircleCI configuration and GitHub publish workflow were reviewed.
 - CofferFile master audit v4.0 (2026-12-15) was consulted for inherited engine risks. Those findings are attributed to the engine audit and are not represented as independently reproduced here.
-- New test added: \`tests/test_gpt6_limit_boundaries.py\` (seven parameterized cases).
+- New test added: `tests/test_gpt6_limit_boundaries.py` (seven parameterized cases).
 - Test execution: **not run by this agent**. No tests are reported as passed or failed.
 - No production cryptographic source was modified.
 - No dependency advisory scan, fuzzing campaign, filesystem race reproduction or PyPI artifact parity check was performed.
