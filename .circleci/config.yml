@@ -107,6 +107,38 @@ jobs:
               --flag py<< parameters.python-version >> \
               --token $CODECOV_TOKEN
 
+  test_min:
+    description: >
+      Run the tests with the lowest versions declared in pyproject.toml (Python,
+      cofferfile, cryptography...). Nothing to keep in sync: the lower bounds are read
+      from pyproject.toml by .circleci/min_requirements.py. The Python of the executor
+      given by the workflow must be the lowest one of `requires-python` (checked).
+    parameters:
+      python-version:
+        description: Lowest supported Python minor version (same as `requires-python`).
+        type: string
+    executor:
+      name: python
+      version: << parameters.python-version >>
+    steps:
+      - checkout
+      - run:
+          name: Install the lowest supported dependencies
+          command: |
+            pip install --upgrade pip tomli packaging
+            python .circleci/min_requirements.py constraints zstd | tee /tmp/min-constraints.txt
+            pip install -c /tmp/min-constraints.txt -e ".[zstd,test]"
+      - run:
+          name: Check that the lower bounds are really the ones tested
+          command: python .circleci/min_requirements.py check zstd
+      - run:
+          name: pytest (lowest versions)
+          command: |
+            pytest -n auto --ignore=tests/test_benchmark.py --random-order \
+              --junitxml=test-results/pytest-min/junit.xml -o junit_family=legacy
+      - store_test_results:
+          path: test-results
+
   build:
     executor: python
     steps:
@@ -148,5 +180,8 @@ workflows:
           matrix:
             parameters:
               python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+      - test_min:
+          requires: [lint]
+          python-version: "3.9"
       - build:
           requires: [lint, test]
