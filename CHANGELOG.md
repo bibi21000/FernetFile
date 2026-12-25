@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `AUDITS.md`: report v6.0 (dynamic audit: fuzzing of the container, boundary tests, compatibility with every previous release, the dependency bounds).
+- `tests/conftest.py` prints the versions of `cofferfile`, `fernetfile`, `cryptography`, `pyzstd` and `coverage`, and where `cofferfile` was imported from, in the header of every run: the log of a CI then says which engine it ran.
+- `tests/test_audit_v6_limits.py`: boundary and adversarial tests (the exact size of an encrypted chunk, exhaustive bit-flip and truncation sweeps, the copy of the header, the malleability of the base64 token, real files written by fernetfile 0.0.9, 0.1.7 and 1.0.1, known answers of both KDF profiles, appending, reads and seeks checked against a reference model, hostile tar members).
+
+### Changed
+
+- Requires `cofferfile>=2.0.2,<3` and `cryptography>=44.0.0` (2.0.0 declared `cofferfile>=2.0.0,<3` and `cryptography>=43.0.0`). `cofferfile` 2.0.0 and 2.0.1 read by small blocks in a time quadratic in the size of the file (32 MiB with `read(8888)`: 9.1 s and 80 MiB, 0.38 s and 0.5 MiB with 2.0.2), accept any `permissions` (`-1` created a file with the mode `0o7777`) and accept a modified reserved word of the chunk header; with `cryptography` 43, `derive()` failed with a `ModuleNotFoundError` because Argon2id only exists since 44 (audit F6-M-2). With `atomic=True` the umask now applies to an explicit `permissions`, like for a plain file.
+
+### Fixed
+
+- The constructor docstrings of `FernetFile` and of `fernetfile.zstd.FernetFile` no longer describe a gzip file header; they describe the name of the file object, `allow_legacy`, `permissions` and the size of an encrypted chunk (audit F6-I-3, F6-I-1).
+- `test_small_reads_keep_the_memory_bounded` takes the smallest of 3 measurements: `tracemalloc` counts what every thread allocates and a test runner can add a spike (audit F6-I-5).
+
+### Security
+
+- Files written by 1.0.x (format 1, cipher suite 0, the 1.0.1 on PyPI included) can be altered without the key when they are read with the default `allow_legacy=True`: the header of their chunks is not authenticated, so every chunk can be turned into a legacy one and chunks can be dropped, reordered or cut without any error. Read them with `allow_legacy=False` and rewrite them with 2.x. The files written by 2.0 are not affected, and nothing can be done in the code for the old ones (audit F6-M-1, an extension of F4-C-1). Documented in `SECURITY.md`, `UPGRADING.md` and `README.md`.
+- A Fernet token can be altered without the key and without an error: white space inserted anywhere in it, a missing `=` padding, the unused bits of its last character. The data is never altered, but the file is malleable (audit F6-L-1). Documented in `SECURITY.md`.
+
+### Documentation
+
+- `SECURITY.md`, `README.md` and `UPGRADING.md`: the guarantees on the order, the number and the end of the chunks do not hold at stream boundaries while `allow_legacy=True` (the default); `max_chunk_size` must be at least the size of an encrypted chunk (`4 * ceil((57 + 16 * ((chunk_size + 58) // 16 + 1)) / 3)` bytes); a writer must be closed (`with` or `close()`: the order in which the garbage collector finalizes a file dropped without it is not fixed, audit F6-L-2); the engine and `cryptography` versions.
+- `UPGRADING.md`: a recipe to read the files of fernetfile 0.0.4 to 0.0.9, which no release since 0.1.0 reads (audit F6-I-2); the link to the upgrade notes of `SECURITY.md` points to this repository.
 
 ## [2.0.0] - 2026/12/13
 

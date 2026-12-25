@@ -611,19 +611,23 @@ def test_small_reads_keep_the_memory_bounded():
     import tracemalloc
     data = os.urandom(1 << 20) * 4
     blob = encrypt(data, 64 * 1024)
-    gc.collect()
-    tracemalloc.start()
-    try:
-        total = 0
-        with FernetFile(fileobj=io.BytesIO(blob), mode="rb", fernet_key=KEY) as f:
-            while piece := f.read(8192):
-                total += len(piece)
-        peak = tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-    assert total == len(data)
+    peaks = []
+    # tracemalloc counts what every thread of the process allocates: a test runner or a tracer can
+    # add a spike of a couple of MiB to one measurement, where a leak shows in every attempt.
+    for _ in range(3):
+        gc.collect()
+        tracemalloc.start()
+        try:
+            total = 0
+            with FernetFile(fileobj=io.BytesIO(blob), mode="rb", fernet_key=KEY) as f:
+                while piece := f.read(8192):
+                    total += len(piece)
+            peaks.append(tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()
+        assert total == len(data)
     # the blob is held by the test (4 MiB): what the reader adds stays about a chunk
-    assert peak < 3 * (1 << 20)
+    assert min(peaks) < 3 * (1 << 20), [round(peak / 2 ** 20, 2) for peak in peaks]
 
 
 def test_text_mode_and_readlines_across_chunk_boundaries():

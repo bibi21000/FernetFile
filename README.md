@@ -182,8 +182,17 @@ Decrypt :
 * Read [SECURITY.md](https://github.com/bibi21000/FernetFile/blob/main/SECURITY.md): how to report a vulnerability, what is protected and what is not.
 * **Upgrading from 1.x**: 2.0 is a major release, the files it writes can not be read by 1.0.x
   ([UPGRADING.md](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md)).
-* Opening a file you do not trust: lower `max_chunk_size`, and do not act on the data before the end
-  of the file was read without error.
+* Opening a file you do not trust: pass `allow_legacy=False` (the default `True` still accepts the old, less
+  protected formats: a valid legacy chunk can be replayed or spliced around a current stream), lower
+  `max_chunk_size` (a Fernet token is base64: an encrypted chunk is a third bigger than its data, 87500 bytes
+  for the default `chunk_size`), and do not act on the data before the end of the file was read without error.
+* Files written by 1.0.x (the 1.0.1 on PyPI included): their chunk headers are not authenticated and can be
+  altered without the key when read with the default settings. Read them with `allow_legacy=False` and
+  rewrite them with 2.x ([SECURITY.md](https://github.com/bibi21000/FernetFile/blob/main/SECURITY.md)).
+* Writing: use a `with` block or call `close()`. A file dropped without it is closed by the garbage
+  collector, in no fixed order: it may be left without its end-of-stream marker (and with the last data not
+  written), and a reader then reports it as truncated.
+* Requires `cofferfile` 2.0.2 or later and `cryptography` 44 or later.
 * Extracting an untrusted tar archive needs a patched Python (3.9.23, 3.10.18, 3.11.13, 3.12.11,
   3.13.4 or later): the `tarfile` filters could be bypassed before (CVE-2025-4517 and related).
 

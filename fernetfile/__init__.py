@@ -48,11 +48,9 @@ class FernetFile(EncryptFile):
         It defaults to None, in which case filename is opened to provide
         a file object.
 
-        When fileobj is not None, the filename argument is only used to be
-        included in the gzip file header, which may include the original
-        filename of the uncompressed file.  It defaults to the filename of
-        fileobj, if discernible; otherwise, it defaults to the empty string,
-        and in this case the original filename is not included in the header.
+        When fileobj is not None, the filename argument is not opened: it is
+        only used as the name of the file object. It defaults to the name of
+        fileobj, if discernible; otherwise, it defaults to the empty string.
 
         The mode argument can be any of 'r', 'rb', 'a', 'ab', 'w', 'wb', 'x', or
         'xb' depending on whether the file will be read or written.  The default
@@ -69,13 +67,26 @@ class FernetFile(EncryptFile):
         handled by :class:`cofferfile.EncryptFile` (see its documentation):
         write to a temporary file renamed on close, check the existing file
         before appending, mode of the created file, and refusal of symbolic
-        links.
+        links. ``permissions`` is ``None`` or an ``int`` between 0 and 0o777
+        (``ValueError`` otherwise, before any file is touched).
+
+        ``allow_legacy`` (reading, default ``True``) accepts the files written before
+        cipher suite 1. Their chunks have no authenticated sequence number or end
+        marker, and the header of the chunks written by 1.0.x is not authenticated:
+        while it is ``True``, a valid legacy chunk can be replayed or spliced before or
+        after a current stream, and anybody who can modify a file written by 1.0.x can
+        drop or reorder its chunks without the key. Pass ``allow_legacy=False`` for
+        files you do not trust, or once your files were rewritten in the current
+        format: a legacy chunk then raises :class:`cofferfile.LegacyFormatError`.
 
         ``max_chunk_size`` (reading) is the biggest encrypted chunk accepted, 64 MiB by
         default. A reader allocates a chunk *before* it can authenticate it: lower it
         (for example ``max_chunk_size=1024 * 1024``) when you open files you do not
         trust and know the ``chunk_size`` they were written with. A file written with a
-        bigger ``chunk_size`` is then refused.
+        bigger ``chunk_size`` is then refused. A Fernet token is base64 text, so an
+        encrypted chunk is about a third bigger than its data:
+        ``4 * ceil((57 + 16 * ((chunk_size + 58) // 16 + 1)) / 3)`` bytes (87500 for the
+        default ``chunk_size``, 65504).
 
         A chunk which fails authentication (wrong key, modified data or
         header) raises :class:`AuthenticationError`.

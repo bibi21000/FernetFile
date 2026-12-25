@@ -23,7 +23,9 @@ Three independent things are versioned:
 read by 1.0.x** (`UnsupportedVersionError`), while 2.0 reads every file written
 by 1.0.x. Keys derived from a password are unchanged (same default profile, same
 frozen profiles). Upgrade the programs which read the files first, together with
-`cofferfile` (this package requires `cofferfile>=2.0.0,<3`).
+`cofferfile` (this package requires `cofferfile>=2.0.2,<3` and `cryptography>=44.0.0`: the
+2.0.0 published on PyPI declared `cofferfile>=2.0.0` and `cryptography>=43.0.0`, which allow
+an engine with quadratic reads and a `cryptography` without Argon2id, so install 2.0.1 or later).
 
 * **Suite 1 (header authentication)** — Fernet has no associated data, so a
   copy of the 32-byte chunk header is put at the start of the encrypted data,
@@ -47,6 +49,40 @@ frozen profiles). Upgrade the programs which read the files first, together with
   `UnpatchedTarfileWarning` (v2-C-12) come from the engine: see its UPGRADING.md and [SECURITY.md](SECURITY.md).
 
 ### In 1.0 (coming from an older release)
+
+* **Files written by fernetfile 0.0.4 to 0.0.9** (the first generation, before the
+  engine) cannot be read by any release since 0.1.0: their chunks are a 4-byte
+  little-endian size followed by the Fernet token, with no header and no end marker.
+  Reading them with 2.x raises `UnsupportedVersionError` ("written by a newer
+  release, or corrupted"), which is misleading for an older file. They can be read with
+  `cryptography` alone and written again. A truncated file cannot be told apart in
+  this format, so check what you read by other means:
+
+  ```python
+  import struct
+
+  import fernetfile
+  from cryptography.fernet import Fernet
+
+
+  def read_first_generation(path, key):
+      """The data of a file written by fernetfile 0.0.4 to 0.0.9."""
+      fernet, parts = Fernet(key), []
+      with open(path, "rb") as f:
+          data = f.read()
+      position = 0
+      while position < len(data):
+          (size,) = struct.unpack_from("<I", data, position)
+          position += 4
+          parts.append(fernet.decrypt(data[position:position + size]))
+          position += size
+      return b"".join(parts)
+
+
+  with fernetfile.open("new.fernet", "wb", fernet_key=key) as f:
+      f.write(read_first_generation("old.fernet", key))
+  ```
+
 
 * **KDF** — since 1.0, the default profile is 2 (Argon2id, 3 iterations, 256 MiB); the
   same password and salt give a different key than with the previous default.
@@ -80,8 +116,11 @@ Read the full recipes (finding the old files with
 `cofferfile.read_format_info`, streaming rewrite, deployment order) in the
 engine's [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 In short: a file must be rewritten when `info.has_legacy` is true (format 0
-chunks) or `0 in info.suite_versions` (written by 1.0.x: its headers are not
-authenticated; `info.is_current` only looks at the chunk format). Once every
+chunks, written by 0.1.x) or `0 in info.suite_versions` (written by 1.0.x: its headers are not
+authenticated, so anybody who can modify the file can drop or reorder its chunks without the key
+when it is read with the default `allow_legacy=True`; `info.is_current` only looks at the chunk
+format). A 1.0.x file is readable with `allow_legacy=False` too, which refuses that
+forgery: read it that way, and write it again with 2.x. Once every
 file is rewritten, refuse the legacy format with
 `fernetfile.open(path, "rb", fernet_key=key, allow_legacy=False)`.
 

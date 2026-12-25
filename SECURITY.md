@@ -5,7 +5,9 @@
 | Version | Supported |
 | ------- | --------- |
 | 2.0.x   | yes: security fixes are released as 2.0.y |
-| < 2.0   | **no**: upgrade. The files written by 1.0.x stay readable (see [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md)) |
+| < 2.0   | **no**: upgrade. The files written by 1.0.x stay readable, but read them with `allow_legacy=False` and rewrite them (see *Legacy chunks* below and [UPGRADING.md](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md)) |
+
+The engine must be `cofferfile` **2.0.2 or later** and `cryptography` **44 or later**: `cofferfile` 2.0.0 and 2.0.1 read by small blocks in a time quadratic in the size of the file, accept any `permissions` (`-1` creates a file with the mode `0o7777`) and do not refuse a modified reserved word of the chunk header; `derive()` needs the Argon2id of `cryptography` 44 (the published 2.0.0 declares 43).
 
 ## Reporting a vulnerability
 
@@ -32,7 +34,8 @@ prefer not to be.
 With the key, the library protects the **confidentiality and the integrity** of
 the data, of the **order and number of the chunks**, of the **end of the stream**
 (a truncated, reordered or spliced stream raises an error) and, since 2.0, of the
-**chunk header** (cipher suite 1). See [FORMAT.md](https://github.com/bibi21000/CofferFile/blob/main/FORMAT.md).
+**chunk header** (cipher suite 1), **provided the file is opened with `allow_legacy=False`**
+(see *Legacy chunks* below). See [FORMAT.md](https://github.com/bibi21000/CofferFile/blob/main/FORMAT.md).
 
 It does **not** protect:
 
@@ -44,6 +47,24 @@ It does **not** protect:
 * the identity of a file: a whole stream from another file encrypted with the same
   key can be inserted, replayed or swapped. Bind a name or a record id to the data
   yourself when it matters (see *Documented limits* in [FORMAT.md](https://github.com/bibi21000/CofferFile/blob/main/FORMAT.md));
+* **the legacy formats, while `allow_legacy=True`** (the default): files written before cipher suite 1
+  have no authenticated sequence number, stream identifier or end marker, so the guarantees on the
+  order, the number and the end of the chunks above do not hold for them.
+  * A valid legacy chunk encrypted with the same key can be replayed or spliced before or after a
+    complete current stream (finding F4-C-1 in [AUDITS.md](AUDITS.md)); the attacker needs a valid
+    legacy ciphertext under your key.
+  * The header of the chunks of a file written by **1.0.x** (format 1, cipher suite 0) is not
+    authenticated: anybody who can modify such a file can rewrite its chunks as legacy ones
+    **without the key**, then drop, reorder, duplicate or cut chunks without any error (finding
+    F6-M-1, shown on a file written by the published 1.0.1). Read these files with
+    `allow_legacy=False` and rewrite them.
+
+  Files written by 2.0 are not affected;
+* the **form of the file**: a Fernet token is base64 text, and the decoder of `cryptography` does
+  not require the canonical form. White space can be inserted anywhere in a token (the size of
+  the chunk header being corrected), the `=` padding is optional and the unused bits of the last
+  character can change, all without an error. The data is never altered, but a hash of the
+  encrypted file is not an integrity check, and a chunk can carry hidden data (finding F6-L-1);
 * anything against someone who holds the key.
 
 Things to do on your side:
@@ -55,7 +76,9 @@ Things to do on your side:
 * **Untrusted files.** A reader allocates a chunk *before* it can authenticate it.
   The default limit is 64 MiB; pass `max_chunk_size` (for example
   `max_chunk_size=1024 * 1024`) when you open files you do not trust and know the
-  `chunk_size` they were written with.
+  `chunk_size` they were written with: an encrypted chunk is **a third bigger** than the data it
+  holds, `4 * ceil((57 + 16 * ((chunk_size + 58) // 16 + 1)) / 3)` bytes (87500 for the default
+  `chunk_size`, 65504). Combine it with `allow_legacy=False`.
 * **tar archives.** `extract()` and `extractall()` use the `data` filter of
   `tarfile`, which was bypassable (CVE-2025-4517 and related CVEs) before Python
   3.9.23, 3.10.18, 3.11.13, 3.12.11 and 3.13.4. Run a patched Python when you
@@ -67,9 +90,20 @@ Things to do on your side:
   streams and its plaintext is returned (reproduced, finding F4-C-1 in
   [AUDITS.md](AUDITS.md)). When you open files that may be attacker-modified and
   that you know are in the current format, pass `allow_legacy=False`: any legacy
-  chunk is then refused. See [UPGRADING.md](UPGRADING.md) to migrate old files.
-* **Permissions.** New files are created with mode 0600; `atomic=True` writes a
-  temporary file in the destination directory and renames it when the file is closed.
+  chunk is then refused. See [UPGRADING.md](UPGRADING.md) to migrate old files. To find them
+  without the key, `cofferfile.read_format_info(file)` has `info.has_legacy` (format 0, the
+  0.1.x) or `0 in info.suite_versions` (written by 1.0.x). A 1.0.x file is readable with
+  `allow_legacy=False` too, and that is how to read it: it refuses the downgrade of finding
+  F6-M-1. Rewrite it by reading it that way and writing it again with 2.x; only a 0.1.x file has
+  to be read with the default. Files written by fernetfile 0.0.4 to 0.0.9 are **not readable by
+  any release since 0.1.0** (see [UPGRADING.md](UPGRADING.md)).
+* **Close what you write.** Use a `with` block or call `close()`. A file dropped without it is
+  closed by the garbage collector, in no fixed order: it may be left without its end-of-stream
+  marker (and with the last data not written), and a reader then reports it as truncated (finding
+  F6-L-2).* **Permissions.** New files are created with mode 0600; `permissions` is `None` or an `int` from 0
+  to `0o777` (`ValueError` otherwise); `atomic=True` writes a
+  temporary file in the destination directory and renames it when the file is closed; the umask
+  applies to an explicit `permissions` as it does to a plain file.
   It protects against partial writes, **not** against another local user who can
   write in that directory: use a directory only you can write to (finding F4-C-2
   in [AUDITS.md](AUDITS.md)).
@@ -96,4 +130,5 @@ clear-text per-chunk metadata (AesFile, NaclFile or TinkFile).
 * Fernet is AES-128-CBC with HMAC-SHA256, and a 256-bit key is split in two halves:
   the confidentiality is capped at 128 bits whatever the size of the key.
 * Tokens are base64 text: about 33 % bigger than the data, plus 32 bytes per chunk
-  for the copy of the header (suite 1).
+  for the copy of the header (suite 1). The exact size of an encrypted chunk is given above
+  (*Untrusted files*).

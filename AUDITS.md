@@ -8,15 +8,178 @@ compared over time.
 The shared engine (`cofferfile`) has the master report, with the cross-project
 summary of all findings: [CofferFile/AUDITS.md](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md).
 Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
-`v2-C-n` for report v2.0, `F4-x-n` for v4.0, `F5-x-n` for v5.0; `F-7` = `v2-F-3` = `F4-I-1`). Sibling reports: [CofferFile (engine)](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) · [AesFile](https://github.com/bibi21000/AesFile/blob/main/AUDITS.md) · [NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md) · [TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
+`v2-C-n` for report v2.0, `F4-x-n` for v4.0, `F5-x-n` for v5.0, `F6-x-n` for v6.0; `F-7` = `v2-F-3` = `F4-I-1`). Sibling reports: [CofferFile (engine)](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) · [AesFile](https://github.com/bibi21000/AesFile/blob/main/AUDITS.md) · [NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md) · [TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v5.0** (below, first) | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
+| **v6.0** (below, first) | 2026-12-20 | Claude (Anthropic) | Claude Sonnet 5.5 |
+| v5.0 | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v4.0 | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
 | v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v6.0 — 2026-12-20
+
+| Field | Value |
+|---|---|
+| **Report version** | 6.0 — dynamic security and robustness audit (runtime verification, fuzzing, boundary tests, compatibility with every previous release) |
+| **Date** | 2026-12-20 |
+| **Auditor** | Claude (Anthropic) |
+| **Agent / model version** | Claude Sonnet 5.5 |
+| **Repository** | https://github.com/bibi21000/FernetFile |
+| **Reviewed baseline** | `src_cebb71.zip` supplied by the maintainer: working-tree snapshot of FernetFile, `pyproject.toml` at version **2.0.1** (not published: PyPI serves 2.0.0 and the code of the two is identical, only the dependency bounds differ). No git metadata, so no commit hash can be recorded. `.circleci/` and `.github/` were not in the archive: the CI was not reviewed (F5-L-1 to F5-L-4 are not re-checked) |
+| **Scope** | `fernetfile` (`__init__`, `tar`, `zstd`), its use of `cryptography` (Fernet, Argon2id), the engine `cofferfile` as it is reached through it (2.0.2, compared with 2.0.1), the existing tests, the documentation, the dependency bounds and the state of the package on PyPI |
+| **Method** | Source review, then runtime verification: exhaustive and randomized mutation fuzzing of the container, comparison of the files written by **real previous releases** (run from PyPI, nine combinations) with the current code, known answers of the KDF against an independent Argon2 implementation, the declared dependency bounds tried for real, memory and CPU measurements, repeated runs of the existing suite under the maintainer's usual conditions (coverage, random order, `xdist`), two interpreters |
+| **Runtime verification** | **Performed.** Linux, Python 3.12.3, 3.12.13 (with the plugin versions of the CI of the sibling project) and 3.9.25, `cofferfile` 2.0.2 (2.0.1 for the comparisons), `cryptography` 44 and later (43.0.3 for the bound check), `pyzstd` 0.20.1. Full suite: 337 existing tests plus 188 new: **525 passed** on every interpreter and under 5 runs with coverage, random order and `xdist`. `ruff` and `bandit` clean on `fernetfile/`; `pip-audit`: no known vulnerability in `cofferfile` 2.0.2, `cryptography` and `pyzstd`; line coverage of `fernetfile/` 100 % |
+| **New tests** | `tests/test_audit_v6_limits.py`: 188 tests. Eight deliberate mutations of the package and of the engine are all detected by it (§6) |
+| **Previous reports** | v5.0 (Claude Sonnet 5.5), v4.0 (GPT-6), v3.0 (GPT-6), v2.0 (Claude Sonnet 5.5), v1.0 (Vibe Code) — retained below without edits |
+
+### 1. Executive summary
+
+**Verdict: no critical or high-severity vulnerability. The design holds up under heavy adversarial testing. Two medium-severity points deserve action: (F6-M-1) files written by the published 1.0.x can be silently altered without the key when read with the default settings, and (F6-M-2) the published 2.0.0 declares dependency bounds which let `pip` build a broken installation: the 2.0.1 of the working tree fixes it and has to be released.**
+
+What was tested and held:
+
+- **Integrity of the container.** 31,951 mutations of a 1,904-byte file (every bit flip, truncation at every offset, insertions, deletions, chunk drops, duplications and swaps, stream concatenations, random garbage, 3,000 random hostile headers): **zero** modified data accepted, **zero** hangs, **zero** unexpected exception types. Seven bit flips are accepted with identical data: they are the unused bits of the last base64 character of a token (F6-L-1); the eighth acceptance is the concatenation of two whole streams with the same key, which `SECURITY.md` documents.
+- **Header binding.** With cipher suite 1 the header is copied in front of the data, under the HMAC of Fernet. A token with a valid HMAC under another copy is refused for 6 different copies; rewriting the suite, the format, or both on a file written by 2.0 is refused.
+- **Compatibility with the previous releases, run for real.** Files written by fernetfile 0.1.0 to 0.1.7 (format 0) and 1.0.0 and 1.0.1 (format 1, cipher suite 0) are all read by the current code by default; `allow_legacy=False` refuses only the format 0. The key derived by the published 1.0.1 for both profiles is identical to the current one and to an independent Argon2id computation.
+- **Size of the chunks.** The size of an encrypted chunk follows an exact formula (base64 of a padded Fernet token) for 132 sizes, and `max_chunk_size` is inclusive.
+- **Streaming.** Reading by blocks of 100, 8,888 and 65,536 bytes, in text mode, with `readlines()` and with `seek()` keeps a constant memory (0.5 MiB for 32 MiB) on `cofferfile` 2.0.2.
+- **Safe extraction.** 7 hostile tar members write nothing outside the destination; set-id bits are cleared.
+
+### 2. Severity summary
+
+| Severity | Count | Summary |
+|---|---:|---|
+| Critical | 0 | None established |
+| High | 0 | None established |
+| Medium | 2 | F6-M-1 downgrade of the files written by 1.0.x without the key (cf. T-4 and v5-1 of TinkFile); F6-M-2 dependency bounds of the published 2.0.0 (`cofferfile>=2.0.0`, `cryptography>=43`) |
+| Low | 2 | F6-L-1 a Fernet token can be altered without the key (white space, padding): the file is malleable; F6-L-2 a writer dropped without `close()` is sealed or not depending on the garbage collector (engine) |
+| Informational | 5 | F6-I-1 size of an encrypted chunk, now documented; F6-I-2 the files of fernetfile 0.0.4 to 0.0.9 are not readable (misleading error); F6-I-3 gzip docstrings, fixed; F6-I-4 `derive()` errors; F6-I-5 a memory test hardened before it fails |
+
+### 3. Status of the earlier findings
+
+| ID | Status | Evidence |
+|---|---|---|
+| F5-M-1 (2.0.0 not on PyPI) | **Resolved, with a new point** | 2.0.0 was published on 2026-12-17 with full provenance (Trusted Publishing); 1.0.1 shows "Loss of provenance". But its dependency bounds are too wide: F6-M-2 |
+| F5-L-1 to F5-L-4 (CI, publication gate, dependency audit) | Not re-reviewed | `.circleci/` and `.github/` were not in the archive |
+| F5-I-1 (`SECURITY.md` behind v4.0) | Fixed earlier; **updated again** | See §5, F6-M-1, F6-I-1 and the documentation changes of this pass |
+| F4-C-1 (legacy chunk injection) | **Reproduced and extended** | For files written by 1.0.x no extra ciphertext is needed: F6-M-1 |
+| v2-F-2 (non-canonical base64, "no integrity impact") | **Re-tested and extended** | Not only the unused low bits of the last character: white space can be inserted anywhere in a token and the padding is optional, so the file is malleable by an unbounded amount: F6-L-1 |
+| F4-I-1 (timestamps disclose write activity) | Confirmed | The timestamp is readable without the key and authenticated (`test_the_timestamp_of_a_token_is_authenticated_but_readable_without_the_key`) |
+| F4-L-1 (pre-authentication memory) | **Quantified** | Memory is proportional to the bytes supplied, about 3× at the default cap: 64 MiB supplied gives +202 MiB (0.36 s), 16 MiB gives +27 MiB, and `max_chunk_size=1 MiB` refuses the same file in 0.05 s. Stays Low |
+| v2-C-6 (PyPI lacks the hardening) | Resolved for 2.0.0 | See F5-M-1 |
+
+### 4. Verified design strengths
+
+1. **Exact limits.** The reader accepts an encrypted chunk of exactly `max_chunk_size` bytes and refuses one more; the writer accepts `chunk_size = MAX_CHUNK_SIZE // 2` and refuses one more, and the biggest chunk it writes fits the default cap; an empty plaintext is one authenticated end marker (a file of 196 bytes), and a file cut to 0 bytes, or inside a header, is reported as truncated.
+2. **Anything which is not a token** (0, 1, 15, 16, 39, 40 and 100 bytes) fails with `AuthenticationError`.
+3. **Fail-closed reader.** A caller that catches an error and keeps reading never receives data beyond the corrupted chunk. Invalid `chunk_size`, `max_chunk_size`, `write_buffer_size`, `format_version` or Fernet keys (11 cases) never truncate an existing file.
+4. **Appending.** A wrong key leaves the file byte-identical; a file whose end marker is missing is refused; three appends read back as one stream.
+5. **KDF.** Both frozen profiles match an independent Argon2id computation (`argon2-cffi`) and the keys of the published 1.0.1; costs which Argon2 cannot run are refused before any work.
+6. **Dependencies.** `pip-audit` finds nothing; `bandit` is clean; 100 % of the lines of `fernetfile/` are covered.
+
+### 5. Findings
+
+#### F6-M-1 — Medium — Files written by fernetfile 1.0.x can be downgraded to "legacy" without the key
+
+- **Affected code:** `FernetCryptor` (`SUITE_VERSION = 1`, `_decrypt_suite_0 = _refuse_header_copy(...)`); `cofferfile.formats.LegacyFormatChunk`.
+- **Evidence:** a chunk written by 1.0.x has format 1 and cipher suite 0: its header is **not** authenticated (the copy of the header only exists in suite 1), and its sequence data lives inside the payload. If an attacker writes 0 in the format word of every chunk, the reader sees legacy chunks and accepts each of them on its own, with no sequence check. Reproduced on **a real file written by fernetfile 1.0.1 from PyPI**: editing 4 bytes per chunk and removing one chunk, a read with the defaults returns 130 bytes instead of 102 **with no error** (each remaining chunk keeps its 26-byte inner header in the data); `allow_legacy=False` raises `LegacyFormatError`. The same forgery on a file written by 2.0 (suite 1) raises `AuthenticationError`, also when the format and the suite are both rewritten.
+- **Impact:** an attacker who can modify the stored file, with **no key and no ciphertext taken from elsewhere**, can silently delete, reorder, duplicate or cut chunks of any file written by fernetfile 1.0.0 or 1.0.1 when it is read with the default `allow_legacy=True`. The data is polluted by 26 bytes per chunk that the attacker does not choose, which breaks rigid binary formats but not record-oriented content. Files written by 2.0 are not affected; the 0.1.x (format 0) never had a sequence check and are only readable by default, by design.
+- **Why it cannot be fixed by authenticating headers:** existing suite-0 ciphertexts cannot be retroactively authenticated. The only sound mitigation is to rewrite the files.
+- **Recommendation:** find the files to rewrite without the key (`cofferfile.read_format_info(file)`: `info.suite_versions` contains `0`); read a 1.0.x file with `allow_legacy=False` (it works because its chunks are format 1, and it refuses the forgery) and write it again with 2.x; only a 0.1.x file needs the default. Documented in `SECURITY.md` and `README.md` in this pass. Consider `allow_legacy=False` as the default in the next major release.
+- **Regression coverage added:** `test_files_written_by_real_old_releases_are_readable` (0.1.7 and 1.0.1), `test_read_format_info_tells_the_files_to_rewrite`, `test_downgrade_of_a_suite_0_file_is_accepted_by_default_known_risk` (characterization: update it when the default changes), `test_downgrade_of_a_suite_0_file_is_refused_with_allow_legacy_false`, `test_a_current_file_whose_header_is_downgraded_fails_authentication_even_by_default`.
+
+#### F6-M-2 — Medium — The dependency bounds of the published 2.0.0 allow a broken installation
+
+- **Evidence:** the published `fernetfile` 2.0.0 requires `cofferfile>=2.0.0,<3` and `cryptography>=43.0.0`. Its code is identical to the working tree, whose `pyproject.toml` (2.0.1, **not released**) requires `cofferfile>=2.0.2,<3` and `cryptography>=44.0.0`.
+  - **`cryptography` 43:** `derive()` needs Argon2id, which `cryptography` has only since 44. With 43.0.3 `derive()` raises `ModuleNotFoundError` for both profiles, whereas the metadata promises that 43 works. With 44.0.0, 44.0.3 and 45.0.7 it works.
+  - **`cofferfile` 2.0.1**, which the range allows, measured through FernetFile:
+
+    | | `cofferfile` 2.0.1 | `cofferfile` 2.0.2 |
+    |---|---|---|
+    | 32 MiB read with `read(8888)` | 9.13 s, 80.1 MiB | 0.38 s, 0.5 MiB |
+    | `seek(0, SEEK_END)` on 32 MiB | 7.17 s | 0.19 s |
+    | `permissions=-1` | file created with mode `0o7755` (`0o7777` minus the umask) | `ValueError` |
+    | the 20 reserved header bytes modified | 20 accepted, 0 refused | 0 accepted, 20 refused |
+
+  The README example of PyPI decrypts with `read(8888)`: it takes quadratic time on the 2.0.1 engine.
+- **Impact:** a user who installs `fernetfile` 2.0.0 next to another package which pins the engine below 2.0.2, or in an environment with `cryptography` 43, gets quadratic reads, unvalidated permissions and a malleable file, or a `derive()` which fails with an import error, without any warning.
+- **Recommendation:** release 2.0.1 (the bounds are already in the working tree). `test_the_engine_is_at_least_2_0_2` fails when an older engine is installed, and the known-answer tests of `derive()` fail on `cryptography` 43, so a CI which installs the lowest allowed versions notices it. `CHANGELOG.md` did not mention the change of bounds: written in this pass.
+
+#### F6-L-1 — Low — A Fernet token can be altered without the key: the file is malleable
+
+- **Affected code:** `FernetCryptor._decrypt` and `_decrypt_aad` (the decoding of the token by `cryptography`). The existing `test_base64_padding_bits_are_malleable_characterization` knew a part of it.
+- **Evidence:** the decoder of `cryptography` does not require the canonical base64 form, and the HMAC covers the decoded bytes. Measured, with the size word of the header corrected:
+  - **any amount of ASCII white space** (`\n`, space, `\t`, `\r\n`) can be inserted anywhere in a token without an error: 1 MiB of spaces in one chunk is accepted;
+  - the `=` **padding is optional**;
+  - the **unused bits of the last base64 character** (2 bits with one `=`, 4 with two) can change: 7 of the 15,232 single-bit flips of the fuzz file.
+  
+  Other characters (NUL, `!`, bytes of 0x80 and above, an extra letter of the alphabet) are refused.
+- **Impact:** Low. The data is never altered, but a hash of the encrypted file is not an integrity check, and a chunk can carry hidden data as large as `max_chunk_size` allows (64 MiB by default): a covert channel and a way to bloat a file without changing what it holds.
+- **Recommendation:** refuse a token which is not what `base64.urlsafe_b64encode` would write, before decrypting (the tokens written by `Fernet.encrypt` are always canonical, so no file is affected): one base64 round trip per chunk. The tests which pin the risk fail when it is fixed.
+- **Regression coverage added:** `test_base64_malleability_known_risk_white_space_inside_a_token_is_ignored` (6 cases, `known_risk`), `test_base64_malleability_known_risk_the_padding_is_optional`, `test_other_characters_inside_a_token_are_refused` (5 cases) and `test_every_single_bit_flip_is_detected_except_the_unused_bits_of_the_base64_padding` (every bit of a file, the accepted ones being only those bits).
+
+#### F6-L-2 — Low — A writer dropped without `close()` is sealed or not depending on the garbage collector (engine)
+
+- **Evidence:** the file, its `io.BufferedWriter` and its raw stream refer to each other, so the garbage collector finalizes them in no fixed order. 3,000 files dropped without `close()` in one process, with the collector in a varied state: **521 unsealed without coverage (17 %), 1,017 and 994 with `coverage run` (34 % and 33 %)**. This is the highest rate of the four packages measured (NaclFile 2 % and 17 %, TinkFile 0 % and 5 %). With the collector in a regular state (a simple loop) none was unsealed in 3,000. When the file is finalized first it is sealed; otherwise `EncryptFile.close()` returns at once (`self._buffer.closed`): nothing is flushed, no end marker is written and the file stays open. A reader reports a truncation, never wrong data. (A tempting fix, dropping that early return, would make two of the six possible orders seal a file whose buffered data was lost, with no error: do not.)
+- **Impact:** Low: not closing a writer is a programming error and the outcome is fail-safe. But the result depends on the tooling, and the data is silently not written.
+- **Recommendation:** use a `with` block or `close()` (added to `README.md` and `SECURITY.md`); a sound fix belongs to the engine (see the TinkFile report, v5-14).
+- **Regression coverage added:** `test_file_dropped_without_close_is_sealed_or_reported_truncated_never_misread` (accepts both outcomes, 20 files).
+
+#### F6-I-1 — Informational — The size of an encrypted chunk is not "data plus a constant"
+
+- **Evidence:** a Fernet token is base64 text of `1 + 8 + 16 + padding + 32` bytes, so an encrypted chunk is `4 * ceil((57 + 16 * ((chunk_size + 58) // 16 + 1)) / 3)` bytes: 87,500 for the default `chunk_size` (65,504), a third bigger than its data, and 196 bytes for an empty file. The formula holds for 132 sizes. `max_chunk_size` must be at least that value, not `chunk_size`.
+- **Fixed in this pass:** documented in the constructor docstring, `README.md` and `SECURITY.md`; `test_the_size_of_an_encrypted_chunk_follows_the_documented_formula`, `test_max_chunk_size_is_inclusive`.
+
+#### F6-I-2 — Informational — The files of fernetfile 0.0.4 to 0.0.9 are not readable, and the error is misleading
+
+- **Evidence:** the first six releases (before the engine) wrote a 4-byte size followed by the token. `0.1.0` broke the compatibility on purpose (`CHANGELOG.md`: "Export all your files before upgrading") and no release since reads them: fernetfile 0.1.7 raises `InvalidToken`, 1.0.1 `UnsupportedVersionError`, and the current code `UnsupportedVersionError` with "written by a newer release, or corrupted", which is wrong for an older file. Such a file has no end marker either: a truncation cannot be told. They can be read with `cryptography` alone (verified: 4-byte little-endian size, then the token, the plain data being concatenated).
+- **Fixed in this pass:** a recipe in `UPGRADING.md`; the behavior is pinned by `test_files_of_the_first_generation_0_0_4_to_0_0_9_are_not_readable_known_limitation`.
+- **Recommendation:** have the engine recognize the layout (a size word followed by `gAAAA`) to say "written by a release before 0.1.0" instead of "newer".
+
+#### F6-I-3 — Informational — Docstrings of the public classes
+
+- **Fixed in this pass:** the constructor docstrings of `FernetFile` and of `fernetfile.zstd.FernetFile` described a gzip file header; they now describe the name of the file object, and document `allow_legacy`, `permissions` and the size of an encrypted chunk. Regenerate `docs/`.
+
+#### F6-I-4 — Informational — `derive()` errors
+
+- **Evidence:** a cost which Argon2 cannot run raises `OverflowError` (`memory_cost` or `iterations` of 2^40), `TypeError` (a float or a string) or `ValueError` (0, or `memory_cost` below 8 per lane), and on `cryptography` 43 a bare `ModuleNotFoundError` which does not say that Argon2id needs version 44 (F6-M-2). Nothing runs before the error.
+- **Recommendation:** raise one exception type with a message naming the argument, and turn the import error into one which names the required version.
+- **Regression coverage added:** `test_derive_costs_which_argon2_cannot_run_are_refused_quickly`.
+
+#### F6-I-5 — Informational — A memory test hardened before it failed
+
+- **Evidence:** the existing `test_small_reads_keep_the_memory_bounded` took one measurement with a limit of 3 MiB for a 4 MiB file (the usual peak is 0.5 MiB). `tracemalloc` counts what every thread of the process allocates, and the sibling project NaclFile saw a spike of 2.46 MiB in its CI with a limit of 1 MiB. The new memory tests take the smallest of 3 measurements with a limit of half the file, and print the peaks when they fail; the existing one takes the smallest of 3 measurements.
+
+### 6. Tests added in this audit
+
+`tests/test_audit_v6_limits.py` — 188 tests, about 10 seconds. The engine behaviors of 2.0.2 already have `test_cofferfile_2_0_2.py`: they are not repeated. Three kinds of test, stated in the module docstring: plain tests that pin a guarantee; `known_risk` tests that characterize what is by design today (F6-M-1 and F6-L-1: update the test and this file together when it changes); `xfail(strict=True)` for an open finding (none today).
+
+Covered: the exact size formula and the limits of the format; exhaustive single-bit flips and truncations at every offset; foreign-key splices and the behavior after an error; the Fernet specifics (a valid token under 6 other copies of the header, 3 downgrades of a current file, the base64 malleability, the readable timestamp); the **real files of the 0.0.9, the 0.1.7 and the 1.0.1** and the downgrade; known answers and frozen parameters of both KDF profiles and 7 impossible costs; appending; 11 invalid arguments; the dropped writer; threads; forward seek in write mode; 80 random sequences of reads and seeks against a reference model; text mode with characters split across 7 chunk sizes; memory of small reads, seeks and text mode; a guard on the engine version and on the docstrings; the window limit of the zstd decoder; 7 hostile tar members and the modes of extracted files with a fixed umask.
+
+**Mutation control.** Eight deliberate breakages, each caught: the copy of the header not compared, `_refuse_header_copy` disabled, the reserved-word check disabled, the default KDF profile changed, an extra byte per chunk, `allow_legacy` ignored, the old docstring back, and the **fix** of F6-L-1 (a canonical-base64 check), which makes the `known_risk` tests fail as it should.
+
+### 7. Prioritized recommendations
+
+1. **Release 2.0.1**: it already requires `cofferfile>=2.0.2,<3` and `cryptography>=44.0.0` (F6-M-2).
+2. **Rewrite the files written by 1.0.x** (read with `allow_legacy=False`, write again) and consider `allow_legacy=False` as the default in the next major release (F6-M-1).
+3. **Refuse non-canonical tokens** before decrypting (F6-L-1).
+4. **Close writers** (`with` / `close()`); ask for a deterministic finalization in the engine (F6-L-2).
+5. **Run the suite under coverage, in random order and in parallel in CI**, which is how F6-L-2 shows; add a Python 3.9 job (3.9.25 passes: 525 tests).
+6. **Regenerate `docs/`** (docstrings changed) and rename the dated test files by topic.
+7. Have the engine name the layout of the files before 0.1.0 (F6-I-2) and raise one clear error type from `derive()` (F6-I-4).
+
+### 8. Verification record and limitations
+
+- **Executed:** the whole suite (337 existing tests, 188 new) on Python 3.12.3, 3.12.13 and 3.9.25; the fuzzing campaign and the measurements quoted above (scripts run from a scratch directory; the deterministic parts are in the test file); real writers from PyPI for nine combinations of fernetfile and cofferfile (0.0.4, 0.0.9, 0.1.0 + 0.0.1, 0.1.0 + 0.0.3, 0.1.3 + 0.0.4, 0.1.7 + 0.0.5, 0.1.7 + 0.0.10, 1.0.0 + 1.0.0, 1.0.1 + 1.0.1); `ruff`, `bandit`, `pip-audit`, coverage.
+- **Not executed:** the CircleCI and GitHub Actions pipelines (their files were not supplied), CodeQL, other Python versions (3.10, 3.11, 3.13, 3.14), Windows and macOS (permission and FIFO tests are skipped on Windows), network file systems, multi-process concurrency, the engine's own test suite.
+- **tarfile CVE bypass not testable:** the 3.12.3 interpreter is older than the fixed 3.12.11, so the library emits `UnpatchedTarfileWarning` as designed; the 3.9.25 interpreter is patched and runs without it. The extraction results do not prove resistance to CVE-2025-4517 on 3.12.3.
+- **PyPI** (checked on 2026-12-20): fernetfile 2.0.0 was published on 2026-12-17 with full provenance (Trusted Publishing); 1.0.1 shows "Loss of provenance". Its README decrypts with `read(8888)`.
+- **Changes made by this audit:** this report, `tests/test_audit_v6_limits.py`, the memory test of `tests/test_cofferfile_2_0_2.py`, the docstrings of F6-I-1 and F6-I-3, `README.md`, `SECURITY.md`, `UPGRADING.md` and `CHANGELOG.md`. No other production code was modified. No historical report was modified.
 
 ---
 
