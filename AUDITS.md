@@ -47,13 +47,13 @@ This audit changed **no production code**. It changed documentation and added te
 
 | ID | Severity | State | Summary |
 |---|---|---|---|
-| F7-M-1 | Medium | **Open** | `fernetfile.tar.open(path, 'wt')` empties the existing archive, then raises |
+| F7-M-1 | Medium | Fixed in 2.1.0 (follow-up) | `fernetfile.tar.open(path, 'wt')` empties the existing archive, then raises |
 | F7-M-2 | Medium | Fixed (docs) | The `tar.bz2` example of the README destroyed the target and extracted without protection |
-| F7-M-3 | Medium | **Open** | `cofferfile>=2.0.2` still allows an engine which commits partial data |
+| F7-M-3 | Medium | Fixed in 2.1.0 (follow-up) | `cofferfile>=2.0.2` still allows an engine which commits partial data |
 | F7-M-4 | Medium | Fixed (docs) | The documented "patched" Python versions are still vulnerable |
-| F7-L-1 | Low | Open | A failed `with TarFile(...)` block leaves the file, and the `atomic` temporary file, open |
-| F7-L-2 | Low | Open (documented) | The `'a'` mode of `fernetfile.tar` never works |
-| F7-L-3 | Low | Open | `tar.py.rej` and `zstd.py.rej` are shipped in the wheel and the sdist |
+| F7-L-1 | Low | Fixed in 2.1.0 (follow-up 2) | A failed `with TarFile(...)` block leaves the file, and the `atomic` temporary file, open |
+| F7-L-2 | Low | Fixed in 2.1.0 (follow-up 2) | The `'a'` mode of `fernetfile.tar` never works |
+| F7-L-3 | Low | Fixed in 2.1.0 (follow-up 2) | `tar.py.rej` and `zstd.py.rej` are shipped in the wheel and the sdist |
 | F7-L-4 | Low | By design (documented) | Two appenders at once make the file unreadable |
 | F7-L-5 | Low | By design (documented) | An interrupted append unseals the whole file |
 | F7-L-6 | Low | By design (documented) | A short `tar` member caught by the caller gives an authentic but wrong archive |
@@ -133,6 +133,25 @@ This audit changed **no production code**. It changed documentation and added te
 3. Delete the `.rej` files (F7-L-3), rebuild, check the content of the wheel.
 4. Regenerate `docs/` with `pdoc`.
 5. Run the suite in CI with the lowest allowed versions as well as the latest.
+
+### Follow-up — 2026-12-29, release 2.1.0
+
+After this report, at the maintainer's request (the sections above describe the baseline):
+
+- **F7-M-1 fixed:** `fernetfile.tar.open()` raises `ValueError` for a text mode before opening anything.
+- **F7-M-3 fixed:** `pyproject.toml` requires `cofferfile>=2.1.0,<3`.
+- The version is **2.1.0** (the unpublished 2.0.1 is not released), so F6-M-2 is resolved once 2.1.0 is published.
+- The `xfail` marker of F7-M-1 is replaced by plain tests (every text mode, with and without `atomic`).
+- Items 1 (for F7-L-1) and 3 of section 6, F7-L-3 included, **remain open**.
+
+### Follow-up 2 — 2026-12-29, release 2.1.0
+
+- **F7-L-1 fixed:** `TarFile.__exit__` abandons then closes; an error of the clean up does not replace the first one.
+- **F7-L-2 fixed by refusal:** mode `'a'` raises `io.UnsupportedOperation` before anything is opened. Appending is
+  not implemented: it would need the whole archive to be decrypted and written again.
+- **F7-L-3 fixed:** the two `.rej` files are deleted (their changes were already in the sources).
+- The test module has no `xfail` left: 687 passed, 2 skipped on Python 3.9.25, 3.12.3 and 3.14.10. Section 6 keeps two actions: regenerate `docs/`, and test the lowest
+  allowed versions in CI.
 
 ### 7. Limitations
 

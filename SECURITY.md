@@ -4,14 +4,13 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 2.0.x   | yes: security fixes are released as 2.0.y |
+| 2.1.x   | yes: security fixes are released as 2.1.y |
+| 2.0.x   | **no**: upgrade to 2.1 |
 | < 2.0   | **no**: upgrade. The files written by 1.0.x stay readable, but read them with `allow_legacy=False` and rewrite them (see *Legacy chunks* below and [UPGRADING.md](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md)) |
 
-Use `cofferfile` **2.1.0 or later** and `cryptography` **44 or later**. The package still accepts `cofferfile`
-2.0.2, but with it a writer dropped without `close()` can seal partial data (with `atomic=True`, replace the previous
-file), and a failed write caught by your code can end in a `close()` without error for an unreadable file (finding
-F7-M-3 in [AUDITS.md](AUDITS.md)). `cofferfile` 2.0.0 and 2.0.1 also have quadratic small reads and weak argument
-checks; `derive()` needs the Argon2id of `cryptography` 44.
+The package requires `cofferfile` **2.1.0 or later** and `cryptography` **44 or later**. Older engines can seal the
+partial data of an abandoned writer or report no error for an unreadable file (finding F7-M-3 in
+[AUDITS.md](AUDITS.md)).
 
 ## Reporting a vulnerability
 
@@ -87,8 +86,7 @@ Things to do on your side:
   `tarfile`, which was bypassable (CVE-2025-4517, CVE-2026-82049 and others) before Python
   3.10.22, 3.11.17, 3.12.15, 3.13.16 and 3.14.9; Python 3.9 has no upstream fix. Run a patched Python when you
   extract an archive you do not fully trust. Where the interpreter has no extraction
-  filter at all, `UnsafeExtractionError` is raised. Do not call `fernetfile.tar.open()` with a text mode:
-  `'wt'` empties the archive before raising (finding F7-M-1).
+  filter at all, `UnsafeExtractionError` is raised.
 * **Compression bombs.** A few kilobytes can expand to gigabytes (`zstd`, `tar`). Read by blocks and set your own
   limit on the total size and on the size of the members.
 * **One writer.** There is no locking: two processes appending at the same time make the file unreadable. An
@@ -106,11 +104,8 @@ Things to do on your side:
   F6-M-1. Rewrite it by reading it that way and writing it again with 2.x; only a 0.1.x file has
   to be read with the default. Files written by fernetfile 0.0.4 to 0.0.9 are **not readable by
   any release since 0.1.0** (see [UPGRADING.md](UPGRADING.md)).
-* **Close what you write.** Use a `with` block or call `close()`. A file dropped without it is
-  closed by the garbage collector, in no fixed order: it may be left without its end-of-stream
-  marker (and with the last data not written), and a reader then reports it as truncated (finding
-  F6-L-2). With `cofferfile` 2.1.0 such a writer is never sealed and a
-  `ResourceWarning` is emitted.
+* **Close what you write.** Use a `with` block or call `close()`. A writer dropped without it is never sealed: a
+  reader reports it as truncated, and a `ResourceWarning` is emitted.
 * **Permissions.** New files are created with mode 0600; `permissions` is `None` or an `int` from 0
   to `0o777` (`ValueError` otherwise); `atomic=True` writes a
   temporary file in the destination directory and renames it when the file is closed; the umask

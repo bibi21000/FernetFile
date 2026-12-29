@@ -17,11 +17,14 @@ Three independent things are versioned:
 
 ## What changed
 
-### In 2.0.1 (coming from 2.0.0)
+### In 2.1.0 (coming from 2.0.0)
 
-No change of the file format nor of the keys. Upgrade the engine at the same time:
-`pip install -U "fernetfile>=2.0.1" "cofferfile>=2.1.0,<3"`. With `cofferfile` 2.1.0:
+No change of the file format nor of the keys. The engine must be upgraded:
+`pip install -U "fernetfile>=2.1.0"` installs `cofferfile` 2.1.0 or later.
 
+* `fernetfile.tar.open()` raises `ValueError` for a text mode;
+* the mode `'a'` of `fernetfile.tar`, which never worked, raises `io.UnsupportedOperation` at once;
+* a `with` block of a tar archive left by an exception now closes the archive (without sealing it);
 * `allow_legacy`, `allow_weak` and the `unsafe` of `extract()` must be `True` or `False` (`0` raises `TypeError`);
 * a writer which is garbage collected without `close()` is never sealed, and emits `ResourceWarning`;
 * after a failed `write()` or `flush()`, `close()` raises `OSError` and the file stays unsealed;
@@ -33,9 +36,9 @@ No change of the file format nor of the keys. Upgrade the engine at the same tim
 read by 1.0.x** (`UnsupportedVersionError`), while 2.0 reads every file written
 by 1.0.x. Keys derived from a password are unchanged (same default profile, same
 frozen profiles). Upgrade the programs which read the files first, together with
-`cofferfile` (this package requires `cofferfile>=2.0.2,<3` and `cryptography>=44.0.0`: the
+`cofferfile` (this package requires `cofferfile>=2.1.0,<3` and `cryptography>=44.0.0`: the
 2.0.0 published on PyPI declared `cofferfile>=2.0.0` and `cryptography>=43.0.0`, which allow
-an engine with quadratic reads and a `cryptography` without Argon2id, so install 2.0.1 or later).
+an engine with quadratic reads and a `cryptography` without Argon2id, so install 2.1.0 or later).
 
 * **Suite 1 (header authentication)** — Fernet has no associated data, so a
   copy of the 32-byte chunk header is put at the start of the encrypted data,

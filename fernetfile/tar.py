@@ -4,6 +4,7 @@
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import contextlib
 import io
 import tarfile
 
@@ -34,6 +35,11 @@ class TarFile(AbortOnErrorMixin, SafeExtractionMixin, tarfile.TarFile):
         verify_append = kwargs.pop('verify_append', True)
         permissions = kwargs.pop('permissions', None)
         nofollow = kwargs.pop('nofollow', False)
+        if mode.startswith('a'):
+            # tarfile must read the archive to append to it, and an encrypted
+            # file opened for appending is write only
+            raise io.UnsupportedOperation(
+                f"A tar archive can not be appended to (mode {mode!r}): write a new one")
         if mode.startswith(('w', 'x')):
             # Opening truncates the file: try the tarfile arguments on a scratch
             # buffer first, so that a bad one destroys nothing
@@ -48,12 +54,21 @@ class TarFile(AbortOnErrorMixin, SafeExtractionMixin, tarfile.TarFile):
             super().__init__(fileobj=self.fernet_file, mode=mode.replace('b', ''), **kwargs)
 
         except BaseException:
-            # Never seal or commit a half built file. Not for a plain append:
-            # aborting it would leave the existing file without its end marker
-            if atomic or not mode.startswith('a'):
-                self.fernet_file.abort()
+            # Never seal or commit a half built file
+            self.fernet_file.abort()
             self.fernet_file.close()
             raise
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Close, also after an exception: tarfile.TarFile.__exit__ does not.
+        The file is then abandoned, not sealed."""
+        if exc_type is None:
+            self.close()
+            return
+        self.abort()
+        # the exception of the with block is the one to report
+        with contextlib.suppress(Exception):
+            self.close()
 
     def close(self):
         """Close the TarZstdFernetFile"""
@@ -78,9 +93,12 @@ def open(filename, mode="rb", fernet_key=None,
     The filename argument can be an actual filename (a str or bytes object), or
     an existing file object to read from or write to.
 
-    The mode argument can be "r", "w", "x" or "a" for binary mode.
+    The mode argument can be "r", "w" or "x". A tar archive is binary: a text
+    mode raises ``ValueError`` before any file is touched.
 
     """
+    if 't' in mode:
+        raise ValueError(f"A tar archive is binary, not {mode!r}")
     return _open_cls(filename, mode=mode,
         chunk_size=chunk_size, fernet_key=fernet_key,
         coffer_cls = TarFile,

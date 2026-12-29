@@ -134,9 +134,14 @@ class TarBz2FernetFile(AbortOnErrorMixin, SafeExtractionMixin, tarfile.TarFile):
 
     def __exit__(self, exc_type, exc_value, traceback):
         # tarfile.TarFile.__exit__ does not call close() after an exception
-        if exc_type is not None:
-            self.abort()
-        self.close()
+        if exc_type is None:
+            self.close()
+            return
+        self.abort()
+        try:
+            self.close()
+        except Exception:
+            pass    # keep the first exception
 ```
 
 ```
@@ -213,23 +218,17 @@ Decrypt :
 * Files written by 1.0.x (the 1.0.1 on PyPI included): their chunk headers are not authenticated and can be
   altered without the key when read with the default settings. Read them with `allow_legacy=False` and
   rewrite them with 2.x ([SECURITY.md](https://github.com/bibi21000/FernetFile/blob/main/SECURITY.md)).
-* Writing: use a `with` block or call `close()`. A file dropped without it is closed by the garbage
-  collector, in no fixed order: it may be left without its end-of-stream marker (and with the last data not
-  written), and a reader then reports it as truncated.
-* Use `cofferfile` **2.1.0 or later** (`pip install -U "cofferfile>=2.1.0,<3"`). The package still
-  accepts 2.0.2, with which a writer dropped without `close()` can seal partial data, and a failed write which
-  your code catches can end in a `close()` without error for a file which can not be read.
+* Writing: use a `with` block or call `close()`. A writer dropped without it is never sealed (a reader reports it
+  as truncated) and emits a `ResourceWarning`.
+* Requires `cofferfile` 2.1.0 or later.
 * `cryptography` 44 or later.
 * Extracting an untrusted tar archive needs a patched Python: 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.9 or
   later (CVE-2025-4517, CVE-2026-82049 and others). Python 3.9 has no upstream fix.
 
 ## Things to know
 
-* **Do not use a text mode with `fernetfile.tar.open()`.** With `'wt'` it raises `AttributeError` *after* the
-  existing archive was emptied. Tar archives are binary: use `'r'`, `'w'` or `'x'`.
-* A tar archive can not be appended to (mode `'a'` raises `io.UnsupportedOperation`).
-* After an exception in a `with fernetfile.tar.TarFile(...)` block, call `close()` yourself to release the file
-  (and the temporary file of `atomic=True`) without waiting for the garbage collector.
+* Tar archives are binary: `fernetfile.tar.open()` raises `ValueError` for a text mode.
+* A tar archive can not be appended to: mode `'a'` raises `io.UnsupportedOperation`.
 * Closing a `FernetFile` also closes the file object you gave it. Keep the bytes of a `BytesIO` with a
   subclass whose `close()` does nothing.
 * Only one process may append to a file at a time: there is no locking.

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ## [Unreleased]
 
 
-## [2.0.1] - 2026/12/29
+## [2.1.0] - 2026/12/29
 
 ### Fixed
 
@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - `test_small_reads_keep_the_memory_bounded` takes the smallest of 3 measurements: `tracemalloc` counts what every thread allocates and a test runner can add a spike (audit F6-I-5).
 - `README.md`: the `tar.bz2` example could overwrite the target file and then fail (`mode='wb'`), extracted
   without protection and did not abort on an exception (audit F7-M-2).
+- `fernetfile.tar.open()` with a text mode no longer empties the existing archive: with `'wt'` it was truncated
+  before an `AttributeError`. Every text mode now raises `ValueError` before any file is touched (audit F7-M-1).
+- `fernetfile.tar.TarFile`: a `with` block left by an exception now closes its files (and removes the temporary
+  file of `atomic=True`) instead of waiting for the garbage collector; nothing is sealed (audit F7-L-1).
+- `fernetfile.tar`: the mode `'a'`, which never worked, is refused with a clear `io.UnsupportedOperation` before
+  any file is touched; on a new path it used to leave an empty stream (audit F7-L-2).
+- Patch leftovers (`tar.py.rej`, `zstd.py.rej`) are no longer packaged (audit F7-L-3).
 
 ### Added
 
@@ -32,22 +39,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
-- Requires `cofferfile>=2.0.2,<3` and `cryptography>=44.0.0` (2.0.0 declared `cofferfile>=2.0.0,<3` and `cryptography>=43.0.0`). `cofferfile` 2.0.0 and 2.0.1 read by small blocks in a time quadratic in the size of the file (32 MiB with `read(8888)`: 9.1 s and 80 MiB, 0.38 s and 0.5 MiB with 2.0.2), accept any `permissions` (`-1` created a file with the mode `0o7777`) and accept a modified reserved word of the chunk header; with `cryptography` 43, `derive()` failed with a `ModuleNotFoundError` because Argon2id only exists since 44 (audit F6-M-2). With `atomic=True` the umask now applies to an explicit `permissions`, like for a plain file.
+- **Requires `cofferfile>=2.1.0,<3`** (audit F7-M-3). With 2.0.2 a writer dropped without `close()` sealed partial
+  data (with `atomic=True`, replaced the previous file), and a failed write caught by the caller could end in a
+  `close()` without error for an unreadable file. Coming with 2.1.0: `allow_legacy`, `allow_weak` and `unsafe` must be
+  booleans; a dropped writer emits `ResourceWarning`; `close()` raises `OSError` after a failed write.
+- Requires `cryptography>=44.0.0` (2.0.0 declared `cofferfile>=2.0.0,<3` and `cryptography>=43.0.0`). `cofferfile` 2.0.0 and 2.0.1 also read by small blocks in a time quadratic in the size of the file (32 MiB with `read(8888)`: 9.1 s and 80 MiB, 0.38 s and 0.5 MiB with 2.0.2), accept any `permissions` (`-1` created a file with the mode `0o7777`) and accept a modified reserved word of the chunk header; with `cryptography` 43, `derive()` failed with a `ModuleNotFoundError` because Argon2id only exists since 44 (audit F6-M-2). With `atomic=True` the umask now applies to an explicit `permissions`, like for a plain file.
 
 ### Security
 
 - Files written by 1.0.x (format 1, cipher suite 0, the 1.0.1 on PyPI included) can be altered without the key when they are read with the default `allow_legacy=True`: the header of their chunks is not authenticated, so every chunk can be turned into a legacy one and chunks can be dropped, reordered or cut without any error. Read them with `allow_legacy=False` and rewrite them with 2.x. The files written by 2.0 are not affected, and nothing can be done in the code for the old ones (audit F6-M-1, an extension of F4-C-1). Documented in `SECURITY.md`, `UPGRADING.md` and `README.md`.
 - A Fernet token can be altered without the key and without an error: white space inserted anywhere in it, a missing `=` padding, the unused bits of its last character. The data is never altered, but the file is malleable (audit F6-L-1). Documented in `SECURITY.md`.
-- **Use `cofferfile` 2.1.0 or later** (still not required by the package): with 2.0.2 a writer dropped without
-  `close()` can seal partial data, and with `atomic=True` replace the previous file (audit F7-M-3).
 - Extracting untrusted tar archives needs Python 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.9 or later
   (CVE-2026-82049 and others); Python 3.9 has no upstream fix (audit F7-M-4).
-
-### Known issues
-
-- `fernetfile.tar.open()` with the mode `'wt'` empties the existing archive before raising (audit F7-M-1).
-- `fernetfile.tar` can not append (`'a'`), and a `with` block left by an exception does not close its files
-  until `close()` is called or the garbage collector runs (audit F7-L-1, F7-L-2).
 
 ### Documentation
 

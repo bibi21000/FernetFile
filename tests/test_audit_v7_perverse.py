@@ -1,13 +1,12 @@
 # -*- encoding: utf-8 -*-
 """Perverse boundary tests of audit v7.0 (2026-12-29).
 
-Three kinds of test, as in ``test_audit_v6_limits.py``:
+Two kinds of test, as in ``test_audit_v6_limits.py`` (the findings which were
+open when the report was written are fixed, their tests are now plain ones):
 
 * plain tests pin a guarantee;
 * ``known_risk`` tests characterize what is by design today: update the test and
-  AUDITS.md together when it changes;
-* ``xfail(strict=True)`` tests describe an **open finding**: remove the marker in
-  the commit which fixes it.
+  AUDITS.md together when it changes.
 
 The guarantees on dropped writers and failed writes need ``cofferfile`` 2.1.0.
 """
@@ -340,30 +339,26 @@ def test_a_refused_argument_leaves_the_file_untouched(random_path, layer, kwargs
         assert path.read_bytes() == before
 
 
-@pytest.mark.xfail(strict=True, reason='F7-M-1: tar.open(wt) empties the archive')
-@pytest.mark.parametrize('mode', ['wt'])
-def test_a_text_mode_of_tar_open_leaves_the_archive_untouched(random_path, mode):
+@pytest.mark.parametrize('atomic', [False, True])
+@pytest.mark.parametrize('mode', ['wt', 'xt', 'at', 'rt'])
+def test_a_text_mode_of_tar_open_is_refused_without_damage(random_path, mode, atomic):
     path = pathlib.Path(random_path) / 'f'
     before = build('tar', b'precious')
     path.write_bytes(before)
-    with pytest.raises(Exception):
-        fernetfile.tar.open(str(path), mode, fernet_key=KEY)
+    with pytest.raises(ValueError, match='binary'):
+        fernetfile.tar.open(str(path), mode, fernet_key=KEY, atomic=atomic)
     gc.collect()
     assert path.read_bytes() == before
+    assert [p.name for p in path.parent.iterdir()] == ['f']
 
 
-@pytest.mark.parametrize('mode', ['at', 'rt', 'xt'])
-def test_the_other_text_modes_of_tar_open_fail_without_damage(random_path, mode):
-    path = pathlib.Path(random_path) / 'f'
-    before = build('tar', b'precious')
-    path.write_bytes(before)
-    with pytest.raises(Exception):
-        fernetfile.tar.open(str(path), mode, fernet_key=KEY)
-    gc.collect()
-    assert path.read_bytes() == before
+@pytest.mark.parametrize('mode', ['wt', 'xt'])
+def test_a_text_mode_of_tar_open_creates_nothing(random_path, mode):
+    with pytest.raises(ValueError):
+        fernetfile.tar.open(f'{random_path}/new', mode, fernet_key=KEY)
+    assert list(pathlib.Path(random_path).iterdir()) == []
 
 
-@pytest.mark.xfail(strict=True, reason='F7-L-1: TarFile.__exit__ skips close()')
 @pytest.mark.parametrize('atomic', [False, True])
 def test_a_failed_tar_with_block_releases_its_files(random_path, atomic):
     handle = fernetfile.tar.TarFile(f'{random_path}/f', 'w', fernet_key=KEY,
@@ -395,12 +390,46 @@ def test_close_after_a_failed_tar_with_block_releases_without_sealing(
             get('tar', io.BytesIO(path.read_bytes()))
 
 
-@pytest.mark.xfail(strict=True, reason="F7-L-2: the documented 'a' mode never works")
-def test_appending_to_a_tar_archive(random_path):
-    path = f'{random_path}/f'
-    pathlib.Path(path).write_bytes(build('tar', b'first'))
-    with fernetfile.tar.TarFile(path, 'a', fernet_key=KEY) as handle:
-        put('tar', handle, b'second', name='n')
+@pytest.mark.parametrize('atomic', [False, True])
+@pytest.mark.parametrize('mode', ['a', 'ab', 'a:'])
+@pytest.mark.parametrize('opener', ['TarFile', 'open'])
+def test_appending_to_a_tar_archive_is_refused_without_damage(
+        random_path, opener, mode, atomic):
+    path = pathlib.Path(random_path) / 'f'
+    before = build('tar', b'first')
+    path.write_bytes(before)
+    for target in (path, path.parent / 'new'):
+        with pytest.raises(io.UnsupportedOperation, match='appended'):
+            getattr(fernetfile.tar, opener)(str(target), mode, fernet_key=KEY,
+                atomic=atomic)
+    assert path.read_bytes() == before
+    assert [p.name for p in path.parent.iterdir()] == ['f']
+
+
+@pytest.mark.parametrize('fault', ['full', 'torn', 'stuck', 'interrupt'])
+@pytest.mark.parametrize('size', [100, 600_000], ids=['buffered', 'flushed'])
+@pytest.mark.parametrize('at', [1, 2, 3])
+def test_a_dying_disk_inside_a_tar_with_block_reports_the_first_error(
+        at, size, fault):
+    """Whether the disk fails inside the block or during the clean up, the
+    error reported is the first one, and the files are released. Only a Ctrl-C
+    during the clean up takes over: it is never swallowed."""
+    out = Saboteur(at, fault)
+    handle = fernetfile.tar.TarFile(None, 'w', fileobj=out, fernet_key=KEY,
+        chunk_size=512)
+    reached_my_error = False
+    with pytest.raises((OSError, KeyboardInterrupt, KeyError)) as raised:
+        with handle:
+            put('tar', handle, random.Random(3).randbytes(size))
+            reached_my_error = True
+            raise KeyError('mine')
+    if not reached_my_error:
+        assert raised.type is not KeyError
+    elif raised.type is not KeyError:
+        assert raised.type is KeyboardInterrupt and fault == 'interrupt'
+    assert handle.fernet_file.closed
+    with pytest.raises(Exception):
+        get('tar', io.BytesIO(out.getvalue()))
 
 
 # --------------------------------------------------------------------------
@@ -520,7 +549,5 @@ def test_readme_tar_bz2_exception_does_not_seal(random_path):
             handle.getmembers()
 
 
-@pytest.mark.xfail(strict=True,
-    reason='F7-L-3: delete fernetfile/*.rej, then remove this marker')
 def test_no_patch_leftover_is_packaged():
     assert not list((ROOT / 'fernetfile').glob('*.rej'))
