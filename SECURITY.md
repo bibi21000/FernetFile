@@ -7,7 +7,11 @@
 | 2.0.x   | yes: security fixes are released as 2.0.y |
 | < 2.0   | **no**: upgrade. The files written by 1.0.x stay readable, but read them with `allow_legacy=False` and rewrite them (see *Legacy chunks* below and [UPGRADING.md](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md)) |
 
-The engine must be `cofferfile` **2.0.2 or later** and `cryptography` **44 or later**: `cofferfile` 2.0.0 and 2.0.1 read by small blocks in a time quadratic in the size of the file, accept any `permissions` (`-1` creates a file with the mode `0o7777`) and do not refuse a modified reserved word of the chunk header; `derive()` needs the Argon2id of `cryptography` 44 (the published 2.0.0 declares 43).
+Use `cofferfile` **2.1.0 or later** and `cryptography` **44 or later**. The package still accepts `cofferfile`
+2.0.2, but with it a writer dropped without `close()` can seal partial data (with `atomic=True`, replace the previous
+file), and a failed write caught by your code can end in a `close()` without error for an unreadable file (finding
+F7-M-3 in [AUDITS.md](AUDITS.md)). `cofferfile` 2.0.0 and 2.0.1 also have quadratic small reads and weak argument
+checks; `derive()` needs the Argon2id of `cryptography` 44.
 
 ## Reporting a vulnerability
 
@@ -80,10 +84,15 @@ Things to do on your side:
   holds, `4 * ceil((57 + 16 * ((chunk_size + 58) // 16 + 1)) / 3)` bytes (87500 for the default
   `chunk_size`, 65504). Combine it with `allow_legacy=False`.
 * **tar archives.** `extract()` and `extractall()` use the `data` filter of
-  `tarfile`, which was bypassable (CVE-2025-4517 and related CVEs) before Python
-  3.9.23, 3.10.18, 3.11.13, 3.12.11 and 3.13.4. Run a patched Python when you
+  `tarfile`, which was bypassable (CVE-2025-4517, CVE-2026-82049 and others) before Python
+  3.10.22, 3.11.17, 3.12.15, 3.13.16 and 3.14.9; Python 3.9 has no upstream fix. Run a patched Python when you
   extract an archive you do not fully trust. Where the interpreter has no extraction
-  filter at all, `UnsafeExtractionError` is raised.
+  filter at all, `UnsafeExtractionError` is raised. Do not call `fernetfile.tar.open()` with a text mode:
+  `'wt'` empties the archive before raising (finding F7-M-1).
+* **Compression bombs.** A few kilobytes can expand to gigabytes (`zstd`, `tar`). Read by blocks and set your own
+  limit on the total size and on the size of the members.
+* **One writer.** There is no locking: two processes appending at the same time make the file unreadable. An
+  exception during an append leaves the whole file unsealed ([recovery](UPGRADING.md#recovering-after-an-interrupted-append)).
 * **Legacy chunks.** By default (`allow_legacy=True`) a reader still accepts
   pre-2.0 legacy chunks, and they are accepted wherever they appear: a valid legacy
   chunk encrypted with the same key can be spliced after, or between, current-format
@@ -100,7 +109,9 @@ Things to do on your side:
 * **Close what you write.** Use a `with` block or call `close()`. A file dropped without it is
   closed by the garbage collector, in no fixed order: it may be left without its end-of-stream
   marker (and with the last data not written), and a reader then reports it as truncated (finding
-  F6-L-2).* **Permissions.** New files are created with mode 0600; `permissions` is `None` or an `int` from 0
+  F6-L-2). With `cofferfile` 2.1.0 such a writer is never sealed and a
+  `ResourceWarning` is emitted.
+* **Permissions.** New files are created with mode 0600; `permissions` is `None` or an `int` from 0
   to `0o777` (`ValueError` otherwise); `atomic=True` writes a
   temporary file in the destination directory and renames it when the file is closed; the umask
   applies to an explicit `permissions` as it does to a plain file.

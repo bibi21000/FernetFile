@@ -17,6 +17,16 @@ Three independent things are versioned:
 
 ## What changed
 
+### In 2.0.1 (coming from 2.0.0)
+
+No change of the file format nor of the keys. Upgrade the engine at the same time:
+`pip install -U "fernetfile>=2.0.1" "cofferfile>=2.1.0,<3"`. With `cofferfile` 2.1.0:
+
+* `allow_legacy`, `allow_weak` and the `unsafe` of `extract()` must be `True` or `False` (`0` raises `TypeError`);
+* a writer which is garbage collected without `close()` is never sealed, and emits `ResourceWarning`;
+* after a failed `write()` or `flush()`, `close()` raises `OSError` and the file stays unsealed;
+* Python 3.9, and older patch releases of the others, emit `UnpatchedTarfileWarning` when extracting.
+
 ### In 2.0 (coming from 1.0.x)
 
 2.0 is a major release: the files it writes use cipher suite 1 and **can not be
@@ -129,6 +139,36 @@ The engine-level hardening is implemented (files default to mode 0600,
 this wrapper too. Still planned: `allow_legacy=False` becoming the default
 for reads — see the *Hardening from the security audits* section of the engine's
 [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
+
+## Recovering after an interrupted append
+
+An exception (or a crash) during an append leaves the file without its final
+end-of-stream marker: `read()` raises `TruncatedError` and a new append is refused.
+The sessions written before are still there. Read the chunks one by one, keep what
+comes before the error, and write it into a new file. For a `fernetfile.zstd` file:
+
+```python
+import fernetfile
+import pyzstd
+
+
+def recover(path, key):
+    """Return (data read before the error, the error or None)."""
+    data, decompressor = [], pyzstd.EndlessZstdDecompressor()
+    source = fernetfile.FernetFile(path, "rb", fernet_key=key)
+    try:
+        while block := source.read1(65536):
+            data.append(decompressor.decompress(block))
+    except Exception as error:
+        return b"".join(data), error
+    finally:
+        source.close()
+    return b"".join(data), None
+```
+
+For a file written without compression, keep `block` itself instead of decompressing
+it. What you recover may include a part of the interrupted session: check it.
+To avoid the situation, rewrite the whole file with `atomic=True` instead of appending.
 
 ## For maintainers
 

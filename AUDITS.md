@@ -8,16 +8,135 @@ compared over time.
 The shared engine (`cofferfile`) has the master report, with the cross-project
 summary of all findings: [CofferFile/AUDITS.md](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md).
 Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
-`v2-C-n` for report v2.0, `F4-x-n` for v4.0, `F5-x-n` for v5.0, `F6-x-n` for v6.0; `F-7` = `v2-F-3` = `F4-I-1`). Sibling reports: [CofferFile (engine)](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) · [AesFile](https://github.com/bibi21000/AesFile/blob/main/AUDITS.md) · [NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md) · [TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
+`v2-C-n` for report v2.0, `F4-x-n` for v4.0, `F5-x-n` for v5.0, `F6-x-n` for v6.0, `F7-x-n` for v7.0; `F-7` = `v2-F-3` = `F4-I-1`). Sibling reports: [CofferFile (engine)](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) · [AesFile](https://github.com/bibi21000/AesFile/blob/main/AUDITS.md) · [NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md) · [TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v6.0** (below, first) | 2026-12-20 | Claude (Anthropic) | Claude Sonnet 5.5 |
+| **v7.0** (below, first) | 2026-12-29 | Claude (Anthropic) | Claude Sonnet 5.6 |
+| v6.0 | 2026-12-20 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v5.0 | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v4.0 | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
 | v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v7.0 — 2026-12-29
+
+| Field | Value |
+|---|---|
+| **Report version** | 7.0 — pre-release security and robustness audit of 2.0.1 |
+| **Date** | 2026-12-29 |
+| **Auditor** | Claude (Anthropic) |
+| **Agent / model version** | Claude Sonnet 5.6 |
+| **Reviewed baseline** | `src.zip` supplied by the maintainer, `pyproject.toml` at **2.0.1** (not published: the last tag is `v2.0.0`). No git metadata, so no commit hash. `.circleci/`, `.github/` and `docs/` were not in the archive |
+| **Scope** | `fernetfile` (`__init__`, `tar`, `zstd`), the engine `cofferfile` as reached through it (**2.1.0**, released 2026-12-27, compared with 2.0.2), the tests, the documentation, the built wheel and sdist |
+| **Method** | Source review, diff of the engine 2.0.2 → 2.1.0, fault injection (writes and reads), hostile arguments, README examples executed, mutation control of the new tests, package build |
+| **Runtime verification** | Linux, Python 3.9.25, 3.12.3 and 3.14.10, `cofferfile` 2.1.0: **641 passed, 2 skipped, 5 xfailed** on each. On 3.12.3 also 3 runs in random order with `xdist` and coverage: line coverage of `fernetfile/` 100 %. `ruff` and `bandit` clean on `fernetfile/`; `pip-audit` reports only the `pip` of the audit environment |
+
+### 1. Executive summary
+
+**Verdict: the cryptographic layer holds. No critical or high-severity vulnerability was found. The release should not go out before two decisions are taken: fix F7-M-1 (a call which destroys an archive) and raise the engine floor (F7-M-3).**
+
+What held: every `write()` of the output sabotaged in turn (error, torn write, nothing accepted, `KeyboardInterrupt`) on the three layers never produced a silently different file; truncation at every byte offset was detected (or, for `tar`, gave the complete data); a reader of a stalling or one-byte source never lost data; refused arguments left existing files untouched (F7-M-1 excepted). All of this is with `cofferfile` 2.1.0.
+
+This audit changed **no production code**. It changed documentation and added tests.
+
+### 2. Severity summary
+
+| ID | Severity | State | Summary |
+|---|---|---|---|
+| F7-M-1 | Medium | **Open** | `fernetfile.tar.open(path, 'wt')` empties the existing archive, then raises |
+| F7-M-2 | Medium | Fixed (docs) | The `tar.bz2` example of the README destroyed the target and extracted without protection |
+| F7-M-3 | Medium | **Open** | `cofferfile>=2.0.2` still allows an engine which commits partial data |
+| F7-M-4 | Medium | Fixed (docs) | The documented "patched" Python versions are still vulnerable |
+| F7-L-1 | Low | Open | A failed `with TarFile(...)` block leaves the file, and the `atomic` temporary file, open |
+| F7-L-2 | Low | Open (documented) | The `'a'` mode of `fernetfile.tar` never works |
+| F7-L-3 | Low | Open | `tar.py.rej` and `zstd.py.rej` are shipped in the wheel and the sdist |
+| F7-L-4 | Low | By design (documented) | Two appenders at once make the file unreadable |
+| F7-L-5 | Low | By design (documented) | An interrupted append unseals the whole file |
+| F7-L-6 | Low | By design (documented) | A short `tar` member caught by the caller gives an authentic but wrong archive |
+| F7-L-7 | Low | By design (documented) | `close()` closes the file object of the caller |
+| F7-I-1 | Info | Documented | Decompression bomb: 512 MiB of zeros fit in a 22 KB file |
+| F7-I-2 | Info | Open | `write_buffer_size` is not accepted by `zstd` and `tar` |
+| F7-I-3 | Info | Documented | One `read()` of a non-blocking source may be partial |
+| F7-I-4 | Info | Open | Argument and `repr` oddities |
+
+### 3. Findings
+
+#### F7-M-1 — Medium — A text mode of `tar.open()` destroys the archive
+
+- **Code:** `fernetfile/tar.py`, `open()` passes `'wt'` to `cofferfile._open_cls`, which opens (and truncates) a `TarFile` and only then wraps it in a `TextIOWrapper`.
+- **Evidence:** a 496-byte archive becomes 216 unsealed bytes; `AttributeError: 'TarFile' object has no attribute 'readable'`; reading it raises `TruncatedError`. With `atomic=True` the archive survives. `'rt'`, `'at'` and `'xt'` fail without damage.
+- **Impact:** needs a programming error, but the loss is irreversible. The "Unreleased" changelog entry about bad options emptying files does not cover this case.
+- **Fix (verified on a scratch copy):** first lines of `open()`: `if 't' in mode: raise ValueError(...)`.
+- **Test:** `test_a_text_mode_of_tar_open_leaves_the_archive_untouched` (`xfail strict`).
+
+#### F7-M-2 — Medium — The `tar.bz2` example of the README
+
+- **Evidence**, the previous block executed verbatim: `mode='wb'` (the documented call) raised `ValueError` after the target file had been overwritten; the class had no safe extraction, so a member `../escaped` was written outside the destination on Python 3.12.3; after an exception in the `with` block the files were left to the garbage collector.
+- **Fixed in this pass:** the example is rewritten and executed by the tests (`test_readme_tar_bz2_*`).
+
+#### F7-M-3 — Medium — The dependency floor allows an engine which loses data
+
+- **Evidence**, the same tests run against `cofferfile` 2.0.2, allowed by `>=2.0.2,<3`:
+  - a writer dropped without `close()` is **sealed with partial data**, and with `atomic=True` it **replaces the previous good file** (`b'half' == b'previous'` fails, all three layers);
+  - a failed `write()` caught by the caller, followed by more writes, ends in a `close()` **without error** for a file which raises `IntegrityError` when read;
+  - a stalling non-blocking source is not handled.
+  All three are fixed in 2.1.0. This also closes F6-L-2 for installations with 2.1.0.
+- **Recommendation:** require `cofferfile>=2.1.0,<3` in `pyproject.toml` before releasing. Not changed by this audit: it is a release decision. Then update the floor quoted in `README.md`, `SECURITY.md`, `UPGRADING.md` and `CHANGELOG.md`.
+- **Behavior changes of 2.1.0 to announce:** `allow_legacy`, `allow_weak` and `unsafe` must be real booleans (`TypeError`); a dropped writer emits `ResourceWarning`; `close()` raises `OSError` after a failed write; Python 3.9 always gets `UnpatchedTarfileWarning`.
+- **Tests:** `test_the_engine_is_at_least_2_1_0`, `test_a_writer_lost_in_a_reference_cycle_with_warnings_as_errors`.
+
+#### F7-M-4 — Medium — Stale `tarfile` advice
+
+- `README.md` and `SECURITY.md` named 3.9.23, 3.10.18, 3.11.13, 3.12.11 and 3.13.4 as safe. CVE-2026-82049 (hard link to a symbolic link) affects releases before 3.10.22, 3.11.17, 3.12.15 and 3.13.16; Python 3.9 has no upstream fix.
+- **Fixed in this pass.** No exploit was run here: this rests on the published advisories and on the list of the engine 2.1.0.
+
+#### Low
+
+- **F7-L-1.** `tarfile.TarFile.__exit__` does not call `close()` after an exception when it was given a file object. Nothing is sealed (correct), but `fernet_file` stays open and, with `atomic=True`, `.coffer-*.tmp` stays on disk until the garbage collector runs. Fix (verified): define `TarFile.__exit__` which calls `abort()` on error, then always `close()`.
+- **F7-L-2.** `tarfile` needs to read in order to append and the encrypted file is write-only: `UnsupportedOperation`. An existing file is untouched; on a new path a 196-byte empty stream is left. Refuse `'a'` with a clear message before opening, and remove it from the docstring of `open()`.
+- **F7-L-3.** Leftovers of a patch already applied. Delete them (`rm fernetfile/*.rej`), then remove the `xfail` marker of `test_no_patch_leftover_is_packaged`.
+- **F7-L-4.** No lock: interleaved chunks of two appenders raise `IntegrityError` on reading (never wrong data accepted as a whole file).
+- **F7-L-5.** An exception in a `with` block in `'a'` mode leaves no end marker: the old data is followed by `TruncatedError` and further appends are refused. Through `zstd`, `read()` returns nothing before the error. A tested recovery recipe is now in `UPGRADING.md`.
+- **F7-L-6.** As with the standard `tarfile`: after `addfile()` raised `unexpected end of data`, carrying on seals an archive where the next member is lost and the short one holds its bytes. Do not catch that error inside the `with` block.
+- **F7-L-7.** Unlike `gzip.GzipFile`, closing closes the `fileobj` given by the caller.
+
+#### Informational
+
+- **F7-I-1.** Reads by blocks stay bounded; `read()` without size does not. Set your own total limit for untrusted files.
+- **F7-I-2.** `TypeError` from `pyzstd.ZstdFile`, before any file is touched.
+- **F7-I-3.** Convention of `io`: with `cofferfile` 2.1.0 only `b''` is the end; `None` or `BlockingIOError` mean "not yet".
+- **F7-I-4.** `fernetfile.zstd.FernetFile(name, None)` raises `AttributeError`; `derive(iterations=True)` is accepted as 1 pass (below the default of 3) and `profile=2.0` as 2; `repr()` of a closed `FernetFile` is garbled (`<FernetFile on 0x…>`).
+
+### 4. Status of earlier findings
+
+| ID | Status |
+|---|---|
+| F6-M-1 (1.0.x files can be downgraded without the key) | **Still open by design**: `allow_legacy=True` is still the default. Consider changing it in 3.0 |
+| F6-M-2 (bounds of the published 2.0.0) | Fixed in the tree, **resolved only once 2.0.1 is published**. See also F7-M-3 |
+| F6-L-1 (malleable Fernet token) | Still open; its `known_risk` tests pass |
+| F6-L-2 (dropped writer) | Fixed by `cofferfile` 2.1.0 |
+| F4-C-2 (race of the atomic replacement) | Not re-tested; the diff of 2.1.0 shows the permissions now copied through the descriptor |
+| F5-L-1 to F5-L-4 (CI) | Not reviewed: the CI files were not supplied |
+
+### 5. Tests added
+
+`tests/test_audit_v7_perverse.py` (95 cases): guarantees, `known_risk` characterizations and 5 `xfail(strict=True)` cases for F7-M-1, F7-L-1 (2), F7-L-2 and F7-L-3. **Mutation control:** five deliberate breakages (no scratch check in `tar`, no abort mixin in `zstd` then in `tar`, header copy left in the data, no abort in the README class) each make tests fail.
+
+### 6. Before releasing 2.0.1
+
+1. Fix F7-M-1 (and F7-L-1, a few lines each), remove the `xfail` markers.
+2. Require `cofferfile>=2.1.0,<3` (F7-M-3).
+3. Delete the `.rej` files (F7-L-3), rebuild, check the content of the wheel.
+4. Regenerate `docs/` with `pdoc`.
+5. Run the suite in CI with the lowest allowed versions as well as the latest.
+
+### 7. Limitations
+
+Not executed: CI pipelines, CodeQL, Python 3.10, 3.11 and 3.13, Windows and macOS, network file systems, real `SIGKILL` or power loss, the engine's own test suite, `cryptography` 44 (the lower bound). This is an AI review, not a certification by an independent auditor.
 
 ---
 

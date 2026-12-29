@@ -84,45 +84,69 @@ Look at https://github.com/bibi21000/CofferFile/blob/main/BENCHMARK.md.
 
 ## And chain it to tar and bz2
 
-```
-class TarBz2FernetFile(tarfile.TarFile):
+`fernetfile.tar` (tar + zstd) is ready to use. To chain another compressor, keep the
+three protections of `fernetfile.tar.TarFile`: safe extraction, no seal when an
+exception leaves the `with` block, and arguments checked *before* the file is truncated.
 
-    def __init__(self, name, mode='r', fernet_key=None, chunk_size=fernetfile.CHUNK_SIZE, **kwargs):
-        compresslevel = kwargs.pop('compresslevel', 9)
+```
+import bz2
+import io
+import tarfile
+
+import fernetfile
+from cofferfile import AbortOnErrorMixin, SafeExtractionMixin
+
+
+class TarBz2FernetFile(AbortOnErrorMixin, SafeExtractionMixin, tarfile.TarFile):
+
+    _encrypted_attr = 'fernet_file'
+
+    def __init__(self, name, mode='r', fernet_key=None, compresslevel=9,
+            chunk_size=fernetfile.CHUNK_SIZE):
+        # tarfile modes only: 'rb' or 'wb' would fail after the file was emptied
+        if mode not in ('r', 'w', 'x'):
+            raise ValueError(f"mode must be 'r', 'w' or 'x', not {mode!r}")
+        bz2.BZ2File(io.BytesIO(), 'w', compresslevel=compresslevel).close()
         self.fernet_file = fernetfile.FernetFile(name, mode,
-            fernet_key=fernet_key, chunk_size=chunk_size, **kwargs)
+            fernet_key=fernet_key, chunk_size=chunk_size)
+        self.bz2_file = None
         try:
             self.bz2_file = bz2.BZ2File(self.fernet_file, mode=mode,
-                compresslevel=compresslevel, **kwargs)
-            try:
-                super().__init__(fileobj=self.bz2_file, mode=mode, **kwargs)
-
-            except Exception:
-                self.bz2_file.close()
-                raise
-
-        except Exception:
-            self.fernet_file.close()
+                compresslevel=compresslevel)
+            super().__init__(fileobj=self.bz2_file, mode=mode)
+        except BaseException:
+            self.fernet_file.abort()
+            self._close_files()
             raise
+
+    def _close_files(self):
+        try:
+            if self.bz2_file is not None:
+                self.bz2_file.close()
+        finally:
+            self.fernet_file.close()
 
     def close(self):
         try:
             super().close()
         finally:
-            try:
-                if self.fernet_file is not None:
-                    self.bz2_file.close()
-            finally:
-                if self.fernet_file is not None:
-                    self.fernet_file.close()
+            self._close_files()
 
-    with TarBz2FernetFile('test.zsc', mode='wb', fernet_key=key) as ff:
+    def __exit__(self, exc_type, exc_value, traceback):
+        # tarfile.TarFile.__exit__ does not call close() after an exception
+        if exc_type is not None:
+            self.abort()
+        self.close()
+```
+
+```
+    with TarBz2FernetFile('test.tbc', mode='w', fernet_key=key) as ff:
         ff.add(dataf1, 'file1.out')
         ff.add(dataf2, 'file2.out')
 
-    with TarBz2FernetFile('test.zsc', mode='rb', fernet_key=key) as ff:
-        fdata1 = ff.extractfile('file1.out')
-        fdata2 = ff.extractfile('file2.out')
+    with TarBz2FernetFile('test.tbc', mode='r', fernet_key=key) as ff:
+        fdata1 = ff.extractfile('file1.out').read()
+        fdata2 = ff.extractfile('file2.out').read()
 ```
 
 ## Encrypt / decrypt existing files
@@ -192,9 +216,27 @@ Decrypt :
 * Writing: use a `with` block or call `close()`. A file dropped without it is closed by the garbage
   collector, in no fixed order: it may be left without its end-of-stream marker (and with the last data not
   written), and a reader then reports it as truncated.
-* Requires `cofferfile` 2.0.2 or later and `cryptography` 44 or later.
-* Extracting an untrusted tar archive needs a patched Python (3.9.23, 3.10.18, 3.11.13, 3.12.11,
-  3.13.4 or later): the `tarfile` filters could be bypassed before (CVE-2025-4517 and related).
+* Use `cofferfile` **2.1.0 or later** (`pip install -U "cofferfile>=2.1.0,<3"`). The package still
+  accepts 2.0.2, with which a writer dropped without `close()` can seal partial data, and a failed write which
+  your code catches can end in a `close()` without error for a file which can not be read.
+* `cryptography` 44 or later.
+* Extracting an untrusted tar archive needs a patched Python: 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.9 or
+  later (CVE-2025-4517, CVE-2026-82049 and others). Python 3.9 has no upstream fix.
+
+## Things to know
+
+* **Do not use a text mode with `fernetfile.tar.open()`.** With `'wt'` it raises `AttributeError` *after* the
+  existing archive was emptied. Tar archives are binary: use `'r'`, `'w'` or `'x'`.
+* A tar archive can not be appended to (mode `'a'` raises `io.UnsupportedOperation`).
+* After an exception in a `with fernetfile.tar.TarFile(...)` block, call `close()` yourself to release the file
+  (and the temporary file of `atomic=True`) without waiting for the garbage collector.
+* Closing a `FernetFile` also closes the file object you gave it. Keep the bytes of a `BytesIO` with a
+  subclass whose `close()` does nothing.
+* Only one process may append to a file at a time: there is no locking.
+* An exception in a `with` block opened in `'a'` mode leaves the whole file unsealed
+  ([recovery](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md#recovering-after-an-interrupted-append)).
+* A small compressed file can expand enormously (22 KB to 512 MB): read untrusted files by blocks and
+  put your own limit on the total size.
 
 Look at documentation : https://bibi21000.github.io/FernetFile/
 
