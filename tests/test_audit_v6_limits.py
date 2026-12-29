@@ -310,30 +310,39 @@ def _token(blob, index):
     return split_chunks(blob)[index][META_SIZE:]
 
 
+def _same_plaintext_or_refused(blob):
+    """What the decoder of ``cryptography`` tolerates changes with its version (finding F6-L-1):
+    up to 50.x it skips any character foreign to base64 and requires the padding, 51.0.0 does the
+    opposite. The guarantee for every version: a modified token is refused, or gives the very same
+    plaintext."""
+    try:
+        result = decrypt(blob)
+    except AuthenticationError:
+        return
+    assert result == PLAIN_SMALL
+
+
 @pytest.mark.parametrize("extra", [b"\n", b" ", b"\t", b"\r\n", b"\n" * 100, b" " * (1 << 20)],
     ids=["newline", "space", "tab", "crlf", "100 newlines", "1 MiB of spaces"])
-def test_base64_malleability_known_risk_white_space_inside_a_token_is_ignored(small_blob, extra):
-    """known_risk (F6-L-1): the decoder drops the white space of a token, and the HMAC covers the
-    decoded bytes, so any amount of it can be inserted (the size word of the header being
-    corrected) without an error. A hash of the encrypted file is not an integrity check, and a
-    chunk can carry as much hidden data as ``max_chunk_size`` allows. Fix: refuse a token which is
-    not what ``base64.urlsafe_b64encode`` would write."""
+def test_base64_malleability_known_risk_white_space_inside_a_token(small_blob, extra):
+    """known_risk (F6-L-1): the HMAC covers the decoded bytes, so a decoder which drops white space
+    accepts any amount of it (the size word of the header being corrected). A hash of the encrypted
+    file is not an integrity check, and a chunk can carry as much hidden data as ``max_chunk_size``
+    allows. Fix: refuse a token which is not what ``base64.urlsafe_b64encode`` would write."""
     token = _token(small_blob, 1)
-    forged = _set_token(small_blob, 1, token[:50] + extra + token[50:])
-    assert decrypt(forged) == PLAIN_SMALL
+    _same_plaintext_or_refused(_set_token(small_blob, 1, token[:50] + extra + token[50:]))
 
 
-def test_base64_malleability_known_risk_the_padding_is_optional(small_blob):
+def test_base64_malleability_known_risk_the_padding(small_blob):
     token = _token(small_blob, 1)
     assert token.endswith(b"=")
-    assert decrypt(_set_token(small_blob, 1, token.rstrip(b"="))) == PLAIN_SMALL
+    _same_plaintext_or_refused(_set_token(small_blob, 1, token.rstrip(b"=")))
 
 
 @pytest.mark.parametrize("extra", [b"\0", b"!", b"!@#$%", b"\x80" * 200, b"A"], ids=repr)
-def test_other_characters_inside_a_token_are_refused(small_blob, extra):
+def test_other_characters_inside_a_token_never_alter_the_plaintext(small_blob, extra):
     token = _token(small_blob, 1)
-    with pytest.raises(AuthenticationError):
-        decrypt(_set_token(small_blob, 1, token[:50] + extra + token[50:]))
+    _same_plaintext_or_refused(_set_token(small_blob, 1, token[:50] + extra + token[50:]))
 
 
 def _first_chunk_under_another_header_copy(blob, copy):

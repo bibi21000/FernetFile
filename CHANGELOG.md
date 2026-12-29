@@ -48,7 +48,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### Security
 
 - Files written by 1.0.x (format 1, cipher suite 0, the 1.0.1 on PyPI included) can be altered without the key when they are read with the default `allow_legacy=True`: the header of their chunks is not authenticated, so every chunk can be turned into a legacy one and chunks can be dropped, reordered or cut without any error. Read them with `allow_legacy=False` and rewrite them with 2.x. The files written by 2.0 are not affected, and nothing can be done in the code for the old ones (audit F6-M-1, an extension of F4-C-1). Documented in `SECURITY.md`, `UPGRADING.md` and `README.md`.
-- A Fernet token can be altered without the key and without an error: white space inserted anywhere in it, a missing `=` padding, the unused bits of its last character. The data is never altered, but the file is malleable (audit F6-L-1). Documented in `SECURITY.md`.
+- A Fernet token can be altered without the key and without an error: depending on the version of `cryptography`, white space or other foreign bytes inserted in it, a missing `=` padding, the unused bits of its last character. The data is never altered, but the file is malleable (audit F6-L-1). Documented in `SECURITY.md`.
 - Extracting untrusted tar archives needs Python 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.9 or later
   (CVE-2026-82049 and others); Python 3.9 has no upstream fix (audit F7-M-4).
 

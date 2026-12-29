@@ -153,6 +153,19 @@ After this report, at the maintainer's request (the sections above describe the 
 - The test module has no `xfail` left: 687 passed, 2 skipped on Python 3.9.25, 3.12.3 and 3.14.10. Section 6 keeps two actions: regenerate `docs/`, and test the lowest
   allowed versions in CI.
 
+### Follow-up 3 — 2026-12-29, CI job with the lowest versions
+
+The job (Python 3.9.25, `cryptography` 44.0.0, `cofferfile` 2.1.0, `pyzstd` 0.18.0) reported 5 failures in
+`test_audit_v6_limits.py`. This audit had not run the lowest allowed versions; the job was reproduced afterwards.
+
+- **Cause:** the tests of F6-L-1 expected the decoder of one version of `cryptography`. Measured on Python 3.9:
+  44 to 50 skip characters foreign to base64 and require the padding; 51.0.0 refuses them, and white space too,
+  and accepts a token without padding; 51.0.1 ignores white space again.
+- **F6-L-1 is wider than reported with `cryptography` below 51:** any foreign byte, not only white space, can be
+  inserted in a token. No plaintext was altered (80,000 random insertions, seeded, over the versions compared):
+  the HMAC covers the decoded bytes. Severity unchanged (Low).
+- **Change:** the tests now require "same plaintext, or `AuthenticationError`"; `test_base64_padding_bits_are_malleable_characterization` (`test_audit_boundaries.py`), which failed with 51.0.0, no longer requires an accepted change. 687 passed, 2 skipped with 44.0.0, 50.0.0, 51.0.0 and 51.0.1 on Python 3.9.25. No production code changed.
+
 ### 7. Limitations
 
 Not executed: CI pipelines, CodeQL, Python 3.10, 3.11 and 3.13, Windows and macOS, network file systems, real `SIGKILL` or power loss, the engine's own test suite, `cryptography` 44 (the lower bound). This is an AI review, not a certification by an independent auditor.

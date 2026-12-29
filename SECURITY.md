@@ -64,8 +64,9 @@ It does **not** protect:
 
   Files written by 2.0 are not affected;
 * the **form of the file**: a Fernet token is base64 text, and the decoder of `cryptography` does
-  not require the canonical form. White space can be inserted anywhere in a token (the size of
-  the chunk header being corrected), the `=` padding is optional and the unused bits of the last
+  not require the canonical form. What it tolerates depends on its version: foreign bytes (below
+  `cryptography` 51) or white space can be inserted in a token (the size of the chunk header being
+  corrected), the `=` padding can be removed (51 and later), and the unused bits of the last
   character can change, all without an error. The data is never altered, but a hash of the
   encrypted file is not an integrity check, and a chunk can carry hidden data (finding F6-L-1);
 * anything against someone who holds the key.
