@@ -10,7 +10,6 @@ authors = [
 maintainers = [
   {name = "bibi21000", email = "bibi21000@gmail.com"}
 ]
-packages = ["fernetfile"]
 dependencies = [
   "cryptography>=44.0.0",
   "cofferfile>=2.1.0,<3",
@@ -66,6 +65,20 @@ build-backend = "hatchling.build"
 include = [
   "/fernetfile",
 ]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/fernetfile",
+  "/SECURITY.md",
+  "/UPGRADING.md",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["fernetfile"]
+
+[tool.hatch.build.targets.wheel.extra-metadata]
+"SECURITY.md" = "SECURITY.md"
+"UPGRADING.md" = "UPGRADING.md"
 
 [tool.hatch.metadata]
 allow-direct-references = true
