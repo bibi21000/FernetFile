@@ -134,6 +134,9 @@ clear-text per-chunk metadata (AesFile, NaclFile or TinkFile).
 
 ## Other Fernet specifics
 
+* A token is base64 text and its last character may hold unused bits: such a bit can be changed
+  without any error. The decrypted data is identical, but the file is not byte for byte the same:
+  do not use the equality of encrypted files, or their checksum, to detect every modification.
 * Fernet is AES-128-CBC with HMAC-SHA256, and a 256-bit key is split in two halves:
   the confidentiality is capped at 128 bits whatever the size of the key.
 * Tokens are base64 text: about 33 % bigger than the data, plus 32 bytes per chunk
