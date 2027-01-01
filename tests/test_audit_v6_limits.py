@@ -495,7 +495,7 @@ def _downgraded(blob, drop=None):
 
 def test_downgrade_of_a_suite_0_file_is_accepted_by_default_known_risk():
     """known_risk (F6-M-1): a chunk of a suite 0 file (written by 1.0.x) has an unauthenticated
-    header. With allow_legacy=True (default) an attacker without the key turns every chunk into
+    header. With allow_legacy=True an attacker without the key turns every chunk into
     a 'legacy' one: no sequence check, chunks can be dropped, and the 26 bytes of the inner
     header pollute the data. Mitigation today: allow_legacy=False (next test)."""
     result = decrypt(_downgraded(OLD_1_0_1, drop=1))
