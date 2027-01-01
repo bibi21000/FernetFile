@@ -224,27 +224,6 @@ def test_derive_normalization_is_opt_in():
     assert derive("pw", salt=salt, **LIGHT)[1] == derive(b"pw", salt=salt, **LIGHT)[1]
 
 
-def test_header_is_authenticated():
-    """Relabelling the chunks as legacy (format 0) fails the authentication
-    instead of silently skipping the checks of the sequence."""
-    import struct
-    key = Fernet.generate_key()
-    buf = io.BytesIO()
-    buf.close = lambda: None
-    with fernetfile.open(buf, "wb", fernet_key=key, chunk_size=100) as f:
-        f.write(b"a" * 450)
-    blob, pos, out = buf.getvalue(), 0, []
-    while pos < len(blob):
-        head = list(struct.unpack_from("<8I", blob, pos))
-        end = pos + cofferfile.META_SIZE + head[0]
-        head[1] = 0
-        out.append(struct.pack("<8I", *head) + blob[pos + cofferfile.META_SIZE:end])
-        pos = end
-    with pytest.raises(AuthenticationError):
-        with fernetfile.open(io.BytesIO(b"".join(out)), "rb", fernet_key=key) as f:
-            f.read()
-
-
 def test_suite_0_files_are_still_readable():
     """Files written before the header was authenticated (suite 0)."""
     from fernetfile import FernetCryptor

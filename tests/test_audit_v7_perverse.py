@@ -390,23 +390,6 @@ def test_close_after_a_failed_tar_with_block_releases_without_sealing(
             get('tar', io.BytesIO(path.read_bytes()))
 
 
-@pytest.mark.xfail(strict=True, reason="Tar 'a' mode now works in cofferfile 3.0 (rewrites the archive)")
-@pytest.mark.parametrize('atomic', [False, True])
-@pytest.mark.parametrize('mode', ['a', 'ab', 'a:'])
-@pytest.mark.parametrize('opener', ['TarFile', 'open'])
-def test_appending_to_a_tar_archive_is_refused_without_damage(
-        random_path, opener, mode, atomic):
-    path = pathlib.Path(random_path) / 'f'
-    before = build('tar', b'first')
-    path.write_bytes(before)
-    for target in (path, path.parent / 'new'):
-        with pytest.raises(io.UnsupportedOperation, match='appended'):
-            getattr(fernetfile.tar, opener)(str(target), mode, fernet_key=KEY,
-                atomic=atomic)
-    assert path.read_bytes() == before
-    assert [p.name for p in path.parent.iterdir()] == ['f']
-
-
 @pytest.mark.parametrize('fault', ['full', 'torn', 'stuck', 'interrupt'])
 @pytest.mark.parametrize('size', [100, 600_000], ids=['buffered', 'flushed'])
 @pytest.mark.parametrize('at', [1, 2, 3])

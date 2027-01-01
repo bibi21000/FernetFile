@@ -88,7 +88,7 @@ class FernetFile(EncryptFile):
         trust and know the ``chunk_size`` they were written with. A file written with a
         bigger ``chunk_size`` is then refused. A Fernet token is base64 text, so an
         encrypted chunk is about a third bigger than its data:
-        ``4 * ceil((57 + 16 * ((chunk_size + 58) // 16 + 1)) / 3)`` bytes (87500 for the
+        ``4 * ceil((57 + 16 * ((chunk_size + 82) // 16 + 1)) / 3)`` bytes (87544 for the
         default ``chunk_size``, 65504).
 
         A chunk which fails authentication (wrong key, modified data or

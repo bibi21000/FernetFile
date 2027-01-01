@@ -390,12 +390,6 @@ def test_base64_padding_bits_are_malleable_characterization():
         start += len(c)
 
 
-def test_overhead_per_chunk_is_documented():
-    """Fernet is base64 (+33%) and suite 1 embeds a 32-byte header copy."""
-    plain = len(chunks(enc(bytes(CS), chunk_size=CS))[0]) - META_SIZE
-    assert 1.33 * (CS + 26 + 32) < plain < 1.33 * (CS + 26 + 32) + 100
-
-
 def test_derive_argon2_cost_floor_is_the_weakest_frozen_profile():
     """FINDING v2-C-3 (FIXED): argon2id had no project floor (1 pass, 8 KiB derived a
     key in ~1 ms). ``memory_cost`` and ``iterations`` are now floored at the weakest

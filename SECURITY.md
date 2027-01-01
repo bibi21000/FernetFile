@@ -81,7 +81,7 @@ Things to do on your side:
   The default limit is 64 MiB; pass `max_chunk_size` (for example
   `max_chunk_size=1024 * 1024`) when you open files you do not trust and know the
   `chunk_size` they were written with: an encrypted chunk is **a third bigger** than the data it
-  holds, `4 * ceil((57 + 16 * ((chunk_size + 58) // 16 + 1)) / 3)` bytes (87500 for the default
+  holds, `4 * ceil((57 + 16 * ((chunk_size + 82) // 16 + 1)) / 3)` bytes (87544 for the default
   `chunk_size`, 65504). Combine it with `allow_legacy=False`.
 * **tar archives.** `extract()` and `extractall()` use the `data` filter of
   `tarfile`, which was bypassable (CVE-2025-4517, CVE-2026-82049 and others) before Python

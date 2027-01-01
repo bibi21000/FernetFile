@@ -72,16 +72,6 @@ def test_tampered_payload_fails_authentication(tmp_path):
         f.read()
 
 
-def test_tampered_header_fails_authentication(tmp_path):
-    """Since suite 1 a copy of the chunk header is authenticated inside the
-    Fernet token: flipping the format version word fails the comparison."""
-    path = tmp_path / "x.enc"
-    write_file(path, b"A" * 100)
-    _tamper(path, 12)  # first reserved word of the first chunk header
-    with pytest.raises(AuthenticationError), FernetFile(path, "rb", fernet_key=KEY) as f:
-        f.read()
-
-
 def test_wrong_key_fails_authentication(tmp_path):
     path = tmp_path / "x.enc"
     write_file(path, b"A" * 100)

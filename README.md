@@ -209,33 +209,27 @@ Decrypt :
 ## Security
 
 * Read [SECURITY.md](https://github.com/bibi21000/FernetFile/blob/main/SECURITY.md): how to report a vulnerability, what is protected and what is not.
-* **Upgrading from 1.x**: 2.0 is a major release, the files it writes can not be read by 1.0.x
-  ([UPGRADING.md](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md)).
-* Opening a file you do not trust: pass `allow_legacy=False` (the default `True` still accepts the old, less
-  protected formats: a valid legacy chunk can be replayed or spliced around a current stream), lower
-  `max_chunk_size` (a Fernet token is base64: an encrypted chunk is a third bigger than its data, 87500 bytes
-  for the default `chunk_size`), and do not act on the data before the end of the file was read without error.
-* Files written by 1.0.x (the 1.0.1 on PyPI included): their chunk headers are not authenticated and can be
-  altered without the key when read with the default settings. Read them with `allow_legacy=False` and
-  rewrite them with 2.x ([SECURITY.md](https://github.com/bibi21000/FernetFile/blob/main/SECURITY.md)).
-* Writing: use a `with` block or call `close()`. A writer dropped without it is never sealed (a reader reports it
-  as truncated) and emits a `ResourceWarning`.
-* Requires `cofferfile` 2.1.0 or later.
+* **3.0 is a major release**: it needs Python 3.11+ and `cofferfile` 3, and the files it writes can not be
+  read by 1.x or 2.x. Read [UPGRADING.md](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md) first.
+* Files written by 1.x and 2.x are read with the same keys. Files from before 1.0 are refused unless
+  `allow_legacy=True`: use it only for files whose origin you trust.
+* Files written by 1.0.x have unauthenticated chunk headers: convert them with `cofferf convert`.
+* Opening a file you do not trust: lower `max_chunk_size`, and do not act on the data before the end
+  of the file was read without error.
+* Use `context=` to bind a file to its name, and `anchor=` to detect a replaced file or removed sessions.
+* Writing: use a `with` block. A writer which failed or was not closed is never sealed.
+* Appending chains the sessions; a second appender raises `BlockingIOError` (POSIX only).
+* Tar mode `'a'` rewrites the archive (room for a second copy is needed).
+* `close()` leaves the file object you passed in open.
+* Writing through a symbolic link is refused, unless `nofollow=False` or `atomic=True`.
+* Extracting an untrusted tar archive needs the latest patch release of a maintained Python.
+* A Fernet token is base64 text: an encrypted chunk is about a third bigger than its data
+  (87544 bytes for the default `chunk_size`).
 * `cryptography` 44 or later.
-* Extracting an untrusted tar archive needs a patched Python: 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.9 or
-  later (CVE-2025-4517, CVE-2026-82049 and others). Python 3.9 has no upstream fix.
-
-## Things to know
-
-* Tar archives are binary: `fernetfile.tar.open()` raises `ValueError` for a text mode.
-* A tar archive can not be appended to: mode `'a'` raises `io.UnsupportedOperation`.
-* Closing a `FernetFile` also closes the file object you gave it. Keep the bytes of a `BytesIO` with a
-  subclass whose `close()` does nothing.
-* Only one process may append to a file at a time: there is no locking.
 * An exception in a `with` block opened in `'a'` mode leaves the whole file unsealed
-  ([recovery](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md#recovering-after-an-interrupted-append)).
-* A small compressed file can expand enormously (22 KB to 512 MB): read untrusted files by blocks and
-  put your own limit on the total size.
+  ([recovery](https://github.com/bibi21000/FernetFile/blob/main/UPGRADING.md#recovering-after-an-interrupted-append)):
+  keep a copy, or write with `atomic=True` when you can not afford it.
+* A small compressed file can expand enormously: read untrusted files by blocks and limit the total size.
 
 Look at documentation : https://bibi21000.github.io/FernetFile/
 
