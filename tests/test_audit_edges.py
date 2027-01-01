@@ -77,7 +77,7 @@ def test_tampered_header_fails_authentication(tmp_path):
     Fernet token: flipping the format version word fails the comparison."""
     path = tmp_path / "x.enc"
     write_file(path, b"A" * 100)
-    _tamper(path, 4)  # format version word of the first chunk header
+    _tamper(path, 12)  # first reserved word of the first chunk header
     with pytest.raises(AuthenticationError), FernetFile(path, "rb", fernet_key=KEY) as f:
         f.read()
 
