@@ -7,7 +7,7 @@ import struct
 import time
 
 import pytest
-from cofferfile import AuthenticationError
+from cofferfile import AuthenticationError, UnsupportedVersionError
 from cryptography.fernet import Fernet, InvalidToken
 
 from fernetfile import FernetCryptor, FernetFile
@@ -68,7 +68,7 @@ def test_tampered_payload_fails_authentication(tmp_path):
     path = tmp_path / "x.enc"
     write_file(path, b"A" * 100)
     _tamper(path, 40)  # inside the first encrypted payload
-    with pytest.raises(AuthenticationError), FernetFile(path, "rb", fernet_key=KEY) as f:
+    with pytest.raises(UnsupportedVersionError), FernetFile(path, "rb", fernet_key=KEY) as f:
         f.read()
 
 
@@ -78,7 +78,7 @@ def test_tampered_header_fails_authentication(tmp_path):
     path = tmp_path / "x.enc"
     write_file(path, b"A" * 100)
     _tamper(path, 12)  # first reserved word of the first chunk header
-    with pytest.raises(AuthenticationError), FernetFile(path, "rb", fernet_key=KEY) as f:
+    with pytest.raises(UnsupportedVersionError), FernetFile(path, "rb", fernet_key=KEY) as f:
         f.read()
 
 
