@@ -483,10 +483,10 @@ def test_a_short_tar_member_swallowed_by_the_caller_known_risk(random_path):
 
 
 @pytest.mark.parametrize('layer', list(LAYERS))
-def test_the_file_object_of_the_caller_is_closed_known_risk(layer):
+def test_the_file_object_of_the_caller_stays_open(layer):
     out = io.BytesIO()
     LAYERS[layer](None, 'w', fileobj=out, fernet_key=KEY).close()
-    assert out.closed
+    assert not out.closed
 
 
 def test_a_tiny_file_expands_twenty_thousand_times_known_risk():

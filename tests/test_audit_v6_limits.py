@@ -481,7 +481,7 @@ def test_files_of_the_first_generation_0_0_4_to_0_0_9_are_not_readable_known_lim
 def test_read_format_info_tells_the_files_to_rewrite():
     """Without the key: suite 0 means the header of the chunks is not authenticated."""
     current = read_format_info(io.BytesIO(encrypt(b"data")))
-    assert (current.format_versions, current.suite_versions) == ((1,), (1,))
+    assert (current.format_versions, current.suite_versions) == ((2,), (1,))
     assert not current.has_legacy
 
 
