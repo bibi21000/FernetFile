@@ -73,14 +73,14 @@ class FernetFile(EncryptFile):
         links. ``permissions`` is ``None`` or an ``int`` between 0 and 0o777
         (``ValueError`` otherwise, before any file is touched).
 
-        ``allow_legacy`` (reading, default ``True``) accepts the files written before
+        ``allow_legacy`` (reading, default ``False``) refuses the files written before
         cipher suite 1. Their chunks have no authenticated sequence number or end
         marker, and the header of the chunks written by 1.0.x is not authenticated:
-        while it is ``True``, a valid legacy chunk can be replayed or spliced before or
-        after a current stream, and anybody who can modify a file written by 1.0.x can
-        drop or reorder its chunks without the key. Pass ``allow_legacy=False`` for
-        files you do not trust, or once your files were rewritten in the current
-        format: a legacy chunk then raises :class:`cofferfile.LegacyFormatError`.
+        a valid legacy chunk could be replayed or spliced before or after a current
+        stream, and anybody who can modify a file written by 1.0.x could drop or
+        reorder its chunks without the key. Pass ``allow_legacy=True`` only for files
+        you trust or once you have verified them: a legacy chunk then raises
+        :class:`cofferfile.LegacyFormatError` unless explicitly allowed.
 
         ``max_chunk_size`` (reading) is the biggest encrypted chunk accepted, 64 MiB by
         default. A reader allocates a chunk *before* it can authenticate it: lower it
